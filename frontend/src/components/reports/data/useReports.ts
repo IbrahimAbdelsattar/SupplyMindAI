@@ -34,9 +34,9 @@ export function useReports() {
   });
 
   const { data: products = [], isLoading: prodLoading } = useQuery({
-    queryKey: ['products-list'],
+    queryKey: ['products'],
     queryFn: () =>
-      apiFetch<{ products: ForecastPrediction[] }>('/data/products').then((r) => r.products),
+      apiFetch<ForecastPrediction[]>('/data/products'),
   });
 
   const generateMutation = useMutation({

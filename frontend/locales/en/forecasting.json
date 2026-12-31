@@ -1,6 +1,6 @@
 {
   "title": "Demand Forecasting",
-  "subtitle": "Product demand forecasting powered by machine learning",
+  "subtitle": "Monthly demand per product, forecast from past sales",
   "product": "Product",
   "horizonLabel": "Forecast Horizon",
   "exportCsv": "Export CSV",
@@ -17,13 +17,13 @@
   "kpi": {
     "forecastDemand": "Forecasted Demand",
     "units": "Units",
-    "confidenceLevel": "Confidence Level",
-    "confidenceLevelDesc": "Average across horizon",
+    "confidenceLevel": "Forecast Accuracy",
+    "confidenceLevelDesc": "Measured on this product's past months",
     "demandTrend": "Demand Trend",
-    "demandTrendDesc": "Latest period",
+    "demandTrendDesc": "Over the last 12 months of data",
     "revenueForecast": "Revenue Forecast",
     "revenueForecastDesc": "Projected revenue",
-    "revenueForecastNa": "N/A — model pending"
+    "revenueForecastNa": "No price data"
   },
   "aiExplanation": {
     "title": "Forecast Explanation"
@@ -32,16 +32,18 @@
     "title": "Forecast Visualization",
     "description": "Recorded daily sales and the daily average of forecast monthly demand.",
     "actual": "Actual",
-    "forecast": "Forecast"
+    "forecast": "Forecast",
+    "range": "Likely range"
   },
   "table": {
     "title": "Monthly Forecast Breakdown",
-    "description": "Predicted demand by period with confidence and trend",
+    "description": "Predicted demand per month, with the range that held 8 out of 10 past months",
     "period": "Period",
     "forecast": "Forecast",
-    "confidence": "Confidence",
+    "confidence": "Accuracy",
     "trend": "Trend",
-    "empty": "Select a product to view the forecast breakdown"
+    "empty": "Select a product to view the forecast breakdown",
+    "range": "Likely range"
   },
   "export": {
     "csv": "Export CSV",
@@ -54,5 +56,17 @@
     "decreasing": "Decreasing",
     "up": "Up",
     "down": "Down"
+  },
+  "dataAge": "Sales data ends on {{date}}, so this forecast is {{count}} months past the last known sale. Upload recent sales for a forecast you can plan with.",
+  "analysis": {
+    "title": "AI Forecast Analysis",
+    "description": "Trends, risks and opportunities in this forecast",
+    "starting": "Starting forecast analysis...",
+    "analyzing": "Analyzing...",
+    "generate": "Generate AI Analysis",
+    "summary": "Executive Summary",
+    "risks": "Key Risks",
+    "recommendations": "Recommendations",
+    "opportunities": "Revenue Opportunities"
   }
 }

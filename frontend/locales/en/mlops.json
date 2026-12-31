@@ -7,33 +7,48 @@
   "healthy": "Healthy",
   "active": "Active",
   "inactive": "Inactive",
-  "critical": "Critical",
-  "today": "Today",
-  "yesterday": "Yesterday",
-  "daysAgo": "{{count}} days ago",
   "noData": "No data",
   "cards": {
     "modelStatus": "Model Status",
     "lastRetrain": "Last Retrain",
     "dataPipeline": "Data Pipeline",
-    "inference": "Inference"
+    "inference": "Forecast Time",
+    "accuracyNote": "{{accuracy}}% accurate, {{baseline}}% by repeating last month",
+    "dataNote": "Sales data through {{date}}",
+    "methodNote": "Method: {{method}}",
+    "inferenceNote": "One product, 3 months"
   },
   "chart": {
-    "accuracyTitle": "Model Accuracy Trend",
-    "accuracyDescription": "Weekly forecast accuracy over time",
-    "accuracySeriesName": "Accuracy"
+    "accuracyTitle": "Forecast Accuracy by Month",
+    "accuracyDescription": "Each month forecast only from the months before it, compared with repeating last month's sales",
+    "accuracySeriesName": "Our forecast",
+    "baselineSeriesName": "Repeating last month"
   },
   "drift": {
     "title": "Data Drift Monitoring",
-    "description": "Feature distribution stability (KS-test, p < 0.05)",
-    "driftLabel": "Drift: {{value}}",
-    "statusHealthy": "Healthy",
-    "statusWarning": "Warning"
+    "description": "Last 90 days of data against the year before (KS test, warning when p < 0.05)",
+    "driftLabel": "Difference: {{value}} · p = {{p}}",
+    "statusHealthy": "Stable",
+    "statusWarning": "Changed",
+    "none": "Not enough data to compare.",
+    "feature": {
+      "demand_qty": "Units sold per day",
+      "stock_level": "Stock level",
+      "unit_price": "Unit price"
+    }
   },
   "retraining": {
-    "title": "Retraining History",
-    "description": "Recent model updates and triggers",
-    "triggerLabel": "Trigger: {{trigger}}"
+    "title": "Last Training",
+    "description": "Result of the most recent training run",
+    "accuracyLabel": "Backtested accuracy: {{value}}%",
+    "completed": "Completed",
+    "policyTitle": "Scheduled retraining",
+    "policy": "The model retrains every 30 days. Each run compares the methods on past sales and keeps the most accurate one.",
+    "button": "Retrain Model",
+    "pending": "Retraining...",
+    "successTitle": "Retraining complete",
+    "successDescription": "The new model is in use.",
+    "errorTitle": "Retraining failed"
   },
   "resources": {
     "title": "System Resources",
@@ -71,5 +86,16 @@
     "viewInLangSmith": "Open in LangSmith",
     "refresh": "Refresh",
     "successRate": "Success rate"
+  },
+  "degraded": "Degraded",
+  "unknown": "Not measured",
+  "notAvailable": "Not available",
+  "milliseconds": "{{value}} ms",
+  "method": {
+    "product_average": "product average",
+    "seasonal_average": "seasonal average",
+    "blend": "average + XGBoost",
+    "xgboost": "XGBoost",
+    "last_month": "last month"
   }
 }

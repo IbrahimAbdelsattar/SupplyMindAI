@@ -23,7 +23,8 @@
     "reorderQty": "كمية إعادة الطلب",
     "safety": "مخزون الأمان",
     "leadTime": "وقت التوريد: {{days}} يوم",
-    "stockLevel": "مستوى المخزون"
+    "stockLevel": "مستوى المخزون",
+    "enoughStock": "المخزون كافٍ"
   },
   "comparisonChart": {
     "title": "المخزون الحالي مقابل الأمثل",

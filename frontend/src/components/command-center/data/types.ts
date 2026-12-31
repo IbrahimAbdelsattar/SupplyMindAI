@@ -36,7 +36,6 @@ export interface Recommendation {
   categoryAr: string;
   impact: string;
   impactAr: string;
-  confidence: number;
   estimatedSavings?: string;
   estimatedSavingsAr?: string;
   actionLabel: string;
@@ -69,7 +68,9 @@ export interface MorningBriefData {
   healthyCount: number;
   topPriority: string;
   topPriorityAr: string;
-  forecastAccuracy: number;
+  /** null until a trained model has been backtested */
+  forecastAccuracy: number | null;
+  forecastStatus: 'healthy' | 'degraded' | 'unknown';
   inventoryHealth: number;
   supplyChainStatus: MetricStatus;
 }
@@ -81,7 +82,6 @@ export interface InsightItem {
   body: string;
   bodyAr: string;
   category: InsightCategory;
-  confidence: number;
   timestamp: string;
   source: string;
   sourceAr: string;

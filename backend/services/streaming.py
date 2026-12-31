@@ -46,7 +46,6 @@ async def stream_insights(product_id: str) -> AsyncGenerator[str, None]:
       - done: stream complete
     """
     from backend.services.insight_service import (
-        _start_model_load,
         _build_statistical_context,
         _get_shap_features,
         _assemble_context,
@@ -59,16 +58,14 @@ async def stream_insights(product_id: str) -> AsyncGenerator[str, None]:
     t0 = time.time()
 
     try:
-        # Step 1: Kick off model load (non-blocking)
-        _start_model_load()
         yield sse_event("status", {"message": "Building statistical context..."})
 
         # Step 2: Fast CSV stats
         stats = _build_statistical_context(product_id)
 
-        # Step 3: SHAP features (wait up to 15s)
+        # Step 3: SHAP features
         yield sse_event("status", {"message": "Extracting ML feature importance..."})
-        shap_features = _get_shap_features(product_id, wait=15.0)
+        shap_features = _get_shap_features(product_id)
 
         # Step 4: Assemble context
         context = _assemble_context(product_id, stats, shap_features)
@@ -157,22 +154,9 @@ async def stream_forecast_reasoning(
             yield sse_event("done", {})
             return
 
-        # Build context from forecasts
-        context_lines = []
-        for r in forecasts[:15]:
-            context_lines.append(
-                f"Product ID: {r.get('product_id')}\n"
-                f"- Period: {r.get('period')}\n"
-                f"- Predicted Demand: {r.get('predicted_demand')} (Confidence: {r.get('confidence_level')})\n"
-                f"- Demand Trend: {r.get('demand_trend')}\n"
-                f"- Current Stock: {r.get('current_stock')} (Stock Risk Level: {r.get('stock_risk_level')})\n"
-                f"- Recommended Order Qty: {r.get('recommended_order_qty')}\n"
-                f"- Best Supplier: {r.get('best_supplier')} (Supplier Score: {r.get('supplier_score')})\n"
-                f"- Lead Time: {r.get('lead_time_days')} days (Delay Risk: {r.get('delay_risk')}, Avg Delay: {r.get('avg_delay')} days)\n"
-                f"- Profit Margin: {r.get('profit_margin')}\n"
-                f"- Revenue Forecast: {r.get('revenue_forecast')}"
-            )
-        context_str = "\n\n".join(context_lines)
+        from backend.llm.context_builder import describe_forecast
+
+        context_str = "\n\n".join(describe_forecast(r) for r in forecasts[:15])
 
         user_message = f"Please analyze these forecasting results:\n\n{context_str}"
         if question:

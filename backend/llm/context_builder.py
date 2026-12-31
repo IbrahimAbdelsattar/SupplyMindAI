@@ -24,6 +24,36 @@ FORECAST_INTELLIGENCE_CONTEXT_TEMPLATE = """## Forecast Intelligence — {produc
 """
 
 
+_FORECAST_FIELDS = (
+    ("period", "Period", ""),
+    ("predicted_demand", "Predicted demand", " units"),
+    ("demand_low", "Likely range, from", " units"),
+    ("demand_high", "Likely range, to", " units"),
+    ("confidence_level", "Backtested accuracy", "%"),
+    ("demand_trend", "Demand trend", ""),
+    ("current_stock", "Current stock", " units"),
+    ("stock_risk_level", "Stock risk", ""),
+    ("recommended_order_qty", "Recommended order", " units"),
+    ("best_supplier", "Most reliable supplier", ""),
+    ("supplier_score", "Supplier score", "/100"),
+    ("lead_time_days", "Lead time", " days"),
+    ("delay_risk", "Delay risk", ""),
+    ("avg_delay", "Expected delay", " days"),
+    ("profit_margin", "Margin over material cost", "%"),
+    ("revenue_forecast", "Revenue forecast", ""),
+)
+
+
+def describe_forecast(row: dict[str, Any]) -> str:
+    """Forecast row as text for the LLM, leaving out fields that have no value."""
+    lines = [f"Product ID: {row['product_id']}"] if row.get("product_id") else []
+    for key, label, unit in _FORECAST_FIELDS:
+        value = row.get(key)
+        if value is not None and value == value and value != "":
+            lines.append(f"- {label}: {value}{unit}")
+    return "\n".join(lines)
+
+
 def build_product_context(product_id: str, forecasts: list[dict[str, Any]]) -> str:
     if not forecasts:
         return f"No forecast data available for product {product_id}."

@@ -73,7 +73,6 @@ export function InsightsFeed({ insights }: InsightsFeedProps) {
                 title={insight.title}
                 body={insight.body}
                 category={insight.category}
-                confidence={insight.confidence}
                 timestamp={insight.timestamp}
                 source={insight.source}
                 actionable={insight.actionable}

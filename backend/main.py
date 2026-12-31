@@ -104,7 +104,7 @@ from contextlib import asynccontextmanager
 def _start_monthly_retraining_loop():
     import threading
     import time
-    from ml_platform.models.demand_forecasting_pipeline import METRICS_OUT, ForecastModel
+    from ml_platform.models.demand_forecasting_pipeline import METRICS_OUT
 
     def _loop():
         # Wait a bit after startup for DB migrations and uvicorn startup to complete
@@ -126,10 +126,8 @@ def _start_monthly_retraining_loop():
                 now = datetime.now(timezone.utc) if (last_trained and last_trained.tzinfo) else datetime.now()
                 if last_trained is None or (now - last_trained).days >= 30:
                     logger.info("[ML] Scheduled monthly retraining triggered automatically...")
-                    model = ForecastModel()
-                    model.fit()
-                    import backend.globals as bg
-                    bg.ML_MODEL = model
+                    from backend.services.model_training import retrain_and_activate
+                    retrain_and_activate(wait=True)
                     logger.info("[ML] Scheduled monthly retraining completed successfully.")
             except Exception as e:
                 logger.error("[ML] Scheduled monthly retraining failed: %s", e)
@@ -547,6 +545,10 @@ def health() -> dict[str, Any]:
         k_settings = None
         knowledge_ok = False
 
+    # Retraining replaces the model in backend.globals, so read it from there.
+    import backend.globals as bg
+    ml_service = bg.ML_MODEL
+
     return {
         "status": "ok",
         "backend": "healthy",
@@ -560,8 +562,8 @@ def health() -> dict[str, Any]:
         "time": datetime.now(timezone.utc).isoformat(),
         "components": {
             "data_csv": data_ok,
-            "ml_model": ML_MODEL is not None,
-            "ml_trained": bool(ML_MODEL and getattr(ML_MODEL, "is_trained_model_loaded", False)),
+            "ml_model": ml_service is not None,
+            "ml_trained": bool(getattr(ml_service, "is_trained_model_loaded", False)),
             "omniroute_key": llm_available,
             "openrouter_key": llm_available,
             "knowledge_configured": bool(k_settings and k_settings.is_configured),

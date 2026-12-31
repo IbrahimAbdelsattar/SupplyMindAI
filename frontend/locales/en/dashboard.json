@@ -2,7 +2,7 @@
   "title": "Dashboard",
   "subtitle": "Real-time demand forecasting and inventory insights",
   "kpi": {
-    "totalDemand": "Total Forecasted Demand",
+    "totalDemand": "Units Sold",
     "unitsSuffix": " units",
     "vsLastPeriod": "vs last period",
     "inventoryCost": "Inventory Cost",

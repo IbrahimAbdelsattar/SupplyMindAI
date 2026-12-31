@@ -23,7 +23,8 @@
     "reorderQty": "Reorder Qty.",
     "safety": "Safety Stock",
     "leadTime": "Lead Time: {{days}} days",
-    "stockLevel": "Stock Level"
+    "stockLevel": "Stock Level",
+    "enoughStock": "Enough stock"
   },
   "comparisonChart": {
     "title": "Current vs Optimal Stock",

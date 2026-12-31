@@ -31,7 +31,7 @@ function RetrainRow({ event, index }: { event: RetrainingEvent; index: number })
         </div>
         <div className="min-w-0">
           <p className="text-sm font-medium text-slate-900 dark:text-white truncate">
-            {event.trigger}
+            {event.method ?? '—'}
           </p>
           <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
             {event.date}
@@ -47,10 +47,10 @@ function RetrainRow({ event, index }: { event: RetrainingEvent; index: number })
         }`}>
           {event.status}
         </span>
-        {event.improvement && (
+        {event.accuracy !== null && (
           <span className="flex items-center gap-1 text-xs text-emerald-600 dark:text-emerald-400 tabular-nums">
             <TrendingUp className="w-3 h-3" aria-hidden="true" />
-            {event.improvement}
+            {event.accuracy}%
           </span>
         )}
       </div>

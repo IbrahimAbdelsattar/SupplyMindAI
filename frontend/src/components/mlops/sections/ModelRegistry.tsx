@@ -16,12 +16,6 @@ interface ModelRegistryProps {
   isLoading: boolean;
 }
 
-const MOCK_VERSIONS: ModelVersion[] = [
-  { name: 'demand-forecast', version: 'v2.3.1', accuracy: 94.7, status: 'production', date: 'Jan 15, 2025' },
-  { name: 'demand-forecast', version: 'v2.3.0', accuracy: 93.2, status: 'archived', date: 'Dec 28, 2024' },
-  { name: 'demand-forecast', version: 'v2.2.0', accuracy: 91.8, status: 'archived', date: 'Nov 10, 2024' },
-];
-
 function StatusBadge({ status }: { status: string }) {
   const isProd = status === 'production';
   return (
@@ -37,7 +31,7 @@ function StatusBadge({ status }: { status: string }) {
 }
 
 export function ModelRegistry({ versions, isLoading }: ModelRegistryProps) {
-  const data = versions ?? MOCK_VERSIONS;
+  const data = versions ?? [];
 
   return (
     <motion.div

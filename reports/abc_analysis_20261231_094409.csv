@@ -1,0 +1,14 @@
+SKU,Product,Category,Revenue,Units Sold,Cumulative %,Tier
+MX_IND,Industrial Mixer,Industrial,2720445640.0,301155,31.15,A
+AF_75,Air Fryer 7.5L,Kitchen,1773873837.0,222735,51.46,A
+ESP,Espresso Machine,Kitchen,1208661713.0,150928,65.3,A
+BL_CHOP,Chopper Blender,Kitchen,489404620.0,221917,70.91,A
+EX_FLAT,Exhaust Flat,Cooling,433985287.0,228455,75.88,A
+BL_KIT,Kitchen Blender,Kitchen,428321613.0,143318,80.78,B
+AF_5,Air Fryer 5L,Kitchen,398554434.0,71872,85.35,B
+BL_IND,Industrial Blender,Industrial,393144024.0,70433,89.85,B
+FAN_STD,Fan,Cooling,372187143.0,155878,94.11,B
+EX_CIRC,Exhaust Circular,Cooling,364987649.0,151972,98.29,C
+SW,Sandwich Maker,Kitchen,149410608.0,81046,100.0,C
+EX_POLY,Exhaust Polygon,Cooling,0.0,0,100.0,C
+MX_KIT,Kitchen Mixer,Kitchen,0.0,0,100.0,C

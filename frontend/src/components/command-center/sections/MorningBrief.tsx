@@ -29,8 +29,6 @@ function getLocalDate(locale: string): string {
 
 export function MorningBrief({ data }: MorningBriefProps) {
   const { t, i18n } = useTranslation('commandCenter');
-  const forecastStatus =
-    data.forecastAccuracy >= 90 ? 'healthy' : data.forecastAccuracy >= 75 ? 'warning' : 'critical';
   const inventoryStatus =
     data.inventoryHealth >= 90 ? 'healthy' : data.inventoryHealth >= 75 ? 'warning' : 'critical';
 
@@ -94,12 +92,14 @@ export function MorningBrief({ data }: MorningBriefProps) {
       {/* Gauges + Status */}
       <div className="flex flex-col sm:flex-row items-center justify-between gap-6">
         <div className="flex flex-wrap gap-4 sm:gap-8">
-          <HealthGauge
-            value={data.forecastAccuracy}
-            label={t('morningBrief.forecastAccuracy')}
-            status={forecastStatus as 'healthy' | 'warning' | 'critical'}
-            size={100}
-          />
+          {data.forecastAccuracy !== null && (
+            <HealthGauge
+              value={data.forecastAccuracy}
+              label={t('morningBrief.forecastAccuracy')}
+              status={data.forecastStatus === 'healthy' ? 'healthy' : 'warning'}
+              size={100}
+            />
+          )}
           <HealthGauge
             value={data.inventoryHealth}
             label={t('morningBrief.inventoryHealth')}

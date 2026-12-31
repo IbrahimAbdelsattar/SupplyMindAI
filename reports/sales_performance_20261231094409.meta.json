@@ -1,0 +1,14 @@
+{
+  "id": "sales_performance_20261231094409",
+  "title": "Sales Performance Report",
+  "description": "Revenue, units sold, and daily demand trends by product",
+  "type": "forecast",
+  "format": "csv",
+  "period_start": "2026-12-01T09:44:09.333510+00:00",
+  "period_end": "2026-12-31T09:44:09.333510+00:00",
+  "generated_at": "2026-12-31T09:44:09.333510Z",
+  "date": "2026-12-31T09:44:09.333510+00:00",
+  "status": "ready",
+  "file_size": 897,
+  "download_url": "/system/reports/download/sales_performance_20261231_094409.csv"
+}

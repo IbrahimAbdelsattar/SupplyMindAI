@@ -15,6 +15,13 @@ export function formatDate(value?: string | null, withTime = false): string {
   });
 }
 
+/** "2025-01" as "Jan 2025". */
+export function formatMonth(period: string): string {
+  const [year, month] = period.split('-').map(Number);
+  if (!year || !month) return period;
+  return new Date(year, month - 1).toLocaleDateString(locale(), { year: 'numeric', month: 'short' });
+}
+
 export function timeAgo(value: string): string {
   const seconds = Math.round((new Date(value).getTime() - Date.now()) / 1000);
   if (Number.isNaN(seconds)) return '';

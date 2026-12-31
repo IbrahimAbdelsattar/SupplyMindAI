@@ -1,11 +1,286 @@
 {
-  "trained_at": "2026-12-31T09:08:44.969701",
-  "mae": 48.25,
-  "rmse": 61.52,
-  "r2": 0.9979,
-  "wape": 0.0177,
-  "accuracy_pct": 98.23,
-  "train_rows": 594,
-  "test_rows": 66,
-  "split_date": "2024-06-01"
+  "trained_at": "2026-12-31T09:40:48+00:00",
+  "method": "product_average",
+  "data_through": "2024-12",
+  "horizon_months": 3,
+  "wape": 0.1734,
+  "accuracy_pct": 82.66,
+  "mae": 464.23,
+  "rmse": 617.79,
+  "bias_pct": 1.95,
+  "baseline": {
+    "method": "last_month",
+    "wape": 0.2342,
+    "accuracy_pct": 76.58
+  },
+  "test_from": "2024-01",
+  "test_rows": 396,
+  "selection_rows": 759,
+  "candidates": [
+    {
+      "method": "product_average",
+      "selection_wape": 0.1602,
+      "test_wape": 0.1734
+    },
+    {
+      "method": "seasonal_average",
+      "selection_wape": 0.1635,
+      "test_wape": 0.1707
+    },
+    {
+      "method": "blend",
+      "selection_wape": 0.1618,
+      "test_wape": 0.1727
+    },
+    {
+      "method": "xgboost",
+      "selection_wape": 0.1674,
+      "test_wape": 0.1743
+    }
+  ],
+  "accuracy_by_horizon": [
+    {
+      "from": 1,
+      "to": 3,
+      "accuracy_pct": 83.53
+    },
+    {
+      "from": 4,
+      "to": 6,
+      "accuracy_pct": 83.38
+    },
+    {
+      "from": 7,
+      "to": 12,
+      "accuracy_pct": 83.48
+    },
+    {
+      "from": 13,
+      "to": 24,
+      "accuracy_pct": 83.33
+    },
+    {
+      "from": 25,
+      "to": 36,
+      "accuracy_pct": 83.76
+    }
+  ],
+  "backtest": [
+    {
+      "period": "2022-01",
+      "accuracy_pct": 73.34,
+      "baseline_accuracy_pct": 74.52,
+      "in_test": false
+    },
+    {
+      "period": "2022-02",
+      "accuracy_pct": 88.2,
+      "baseline_accuracy_pct": 73.39,
+      "in_test": false
+    },
+    {
+      "period": "2022-03",
+      "accuracy_pct": 87.82,
+      "baseline_accuracy_pct": 77.28,
+      "in_test": false
+    },
+    {
+      "period": "2022-04",
+      "accuracy_pct": 83.82,
+      "baseline_accuracy_pct": 77.64,
+      "in_test": false
+    },
+    {
+      "period": "2022-05",
+      "accuracy_pct": 78.9,
+      "baseline_accuracy_pct": 77.33,
+      "in_test": false
+    },
+    {
+      "period": "2022-06",
+      "accuracy_pct": 83.92,
+      "baseline_accuracy_pct": 80.48,
+      "in_test": false
+    },
+    {
+      "period": "2022-07",
+      "accuracy_pct": 81.32,
+      "baseline_accuracy_pct": 78.71,
+      "in_test": false
+    },
+    {
+      "period": "2022-08",
+      "accuracy_pct": 83.58,
+      "baseline_accuracy_pct": 77.22,
+      "in_test": false
+    },
+    {
+      "period": "2022-09",
+      "accuracy_pct": 83.18,
+      "baseline_accuracy_pct": 73.46,
+      "in_test": false
+    },
+    {
+      "period": "2022-10",
+      "accuracy_pct": 90.33,
+      "baseline_accuracy_pct": 80.17,
+      "in_test": false
+    },
+    {
+      "period": "2022-11",
+      "accuracy_pct": 89.12,
+      "baseline_accuracy_pct": 81.94,
+      "in_test": false
+    },
+    {
+      "period": "2022-12",
+      "accuracy_pct": 84.58,
+      "baseline_accuracy_pct": 79.36,
+      "in_test": false
+    },
+    {
+      "period": "2023-01",
+      "accuracy_pct": 75.67,
+      "baseline_accuracy_pct": 70.75,
+      "in_test": false
+    },
+    {
+      "period": "2023-02",
+      "accuracy_pct": 78.82,
+      "baseline_accuracy_pct": 71.6,
+      "in_test": false
+    },
+    {
+      "period": "2023-03",
+      "accuracy_pct": 78.17,
+      "baseline_accuracy_pct": 71.16,
+      "in_test": false
+    },
+    {
+      "period": "2023-04",
+      "accuracy_pct": 88.64,
+      "baseline_accuracy_pct": 76.9,
+      "in_test": false
+    },
+    {
+      "period": "2023-05",
+      "accuracy_pct": 83.62,
+      "baseline_accuracy_pct": 78.88,
+      "in_test": false
+    },
+    {
+      "period": "2023-06",
+      "accuracy_pct": 88.25,
+      "baseline_accuracy_pct": 82.02,
+      "in_test": false
+    },
+    {
+      "period": "2023-07",
+      "accuracy_pct": 87.41,
+      "baseline_accuracy_pct": 82.38,
+      "in_test": false
+    },
+    {
+      "period": "2023-08",
+      "accuracy_pct": 80.52,
+      "baseline_accuracy_pct": 83.81,
+      "in_test": false
+    },
+    {
+      "period": "2023-09",
+      "accuracy_pct": 82.53,
+      "baseline_accuracy_pct": 72.21,
+      "in_test": false
+    },
+    {
+      "period": "2023-10",
+      "accuracy_pct": 85.48,
+      "baseline_accuracy_pct": 76.14,
+      "in_test": false
+    },
+    {
+      "period": "2023-11",
+      "accuracy_pct": 85.85,
+      "baseline_accuracy_pct": 73.56,
+      "in_test": false
+    },
+    {
+      "period": "2023-12",
+      "accuracy_pct": 84.98,
+      "baseline_accuracy_pct": 78.53,
+      "in_test": false
+    },
+    {
+      "period": "2024-01",
+      "accuracy_pct": 84.62,
+      "baseline_accuracy_pct": 77.33,
+      "in_test": true
+    },
+    {
+      "period": "2024-02",
+      "accuracy_pct": 80.53,
+      "baseline_accuracy_pct": 76.4,
+      "in_test": true
+    },
+    {
+      "period": "2024-03",
+      "accuracy_pct": 78.97,
+      "baseline_accuracy_pct": 77.41,
+      "in_test": true
+    },
+    {
+      "period": "2024-04",
+      "accuracy_pct": 74.84,
+      "baseline_accuracy_pct": 68.06,
+      "in_test": true
+    },
+    {
+      "period": "2024-05",
+      "accuracy_pct": 83.16,
+      "baseline_accuracy_pct": 75.69,
+      "in_test": true
+    },
+    {
+      "period": "2024-06",
+      "accuracy_pct": 82.97,
+      "baseline_accuracy_pct": 75.23,
+      "in_test": true
+    },
+    {
+      "period": "2024-07",
+      "accuracy_pct": 77.68,
+      "baseline_accuracy_pct": 68.03,
+      "in_test": true
+    },
+    {
+      "period": "2024-08",
+      "accuracy_pct": 84.57,
+      "baseline_accuracy_pct": 75.52,
+      "in_test": true
+    },
+    {
+      "period": "2024-09",
+      "accuracy_pct": 84.51,
+      "baseline_accuracy_pct": 79.96,
+      "in_test": true
+    },
+    {
+      "period": "2024-10",
+      "accuracy_pct": 86.6,
+      "baseline_accuracy_pct": 79.72,
+      "in_test": true
+    },
+    {
+      "period": "2024-11",
+      "accuracy_pct": 85.14,
+      "baseline_accuracy_pct": 80.03,
+      "in_test": true
+    },
+    {
+      "period": "2024-12",
+      "accuracy_pct": 86.81,
+      "baseline_accuracy_pct": 84.51,
+      "in_test": true
+    }
+  ]
 }

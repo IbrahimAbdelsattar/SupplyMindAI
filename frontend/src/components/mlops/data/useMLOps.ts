@@ -25,36 +25,10 @@ export function useMLOps() {
 
   const isLoading = metricsLoading || tracingLoading;
 
-  const status = metrics?.status;
-  const latestAccuracy = metrics?.modelAccuracy?.[metrics.modelAccuracy.length - 1];
-  const latestRetrain = metrics?.retrainingHistory?.[0];
-
-  const modelHealth =
-    status?.modelStatus === 'healthy'
-      ? 'Healthy'
-      : status?.modelStatus === 'degraded'
-        ? 'Degraded'
-        : status?.modelStatus === 'critical'
-          ? 'Critical'
-          : 'Unknown';
-
-  const pipelineHealth =
-    status?.pipelineStatus === 'active' ? 'Active' : 'Inactive';
-
-  const avgLatency = status?.inferenceLatency ?? '—';
-
   return {
     metrics,
     tracing,
     isLoading,
-    metricsLoading,
-    tracingLoading,
     retrainMutation,
-    status,
-    latestAccuracy,
-    latestRetrain,
-    modelHealth,
-    pipelineHealth,
-    avgLatency,
   };
 }

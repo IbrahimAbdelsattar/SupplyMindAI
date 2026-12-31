@@ -21,6 +21,12 @@ EXPECTED_COLUMNS = [
 ]
 
 
+def _number(row: pd.Series, column: str) -> float:
+    """The table does not allow empty values, so a missing figure is stored as 0."""
+    value = pd.to_numeric(row.get(column), errors="coerce")
+    return 0.0 if pd.isna(value) else float(value)
+
+
 def load_forecast_csv(csv_path: Path) -> pd.DataFrame:
     if not csv_path.exists():
         LOGGER.warning("Forecast CSV not found at %s", csv_path)
@@ -62,19 +68,19 @@ def upsert_forecast_results(df: pd.DataFrame) -> dict[str, int]:
             )
 
             data = {
-                "predicted_demand": int(row.get("predicted_demand", 0)),
-                "confidence_level": float(row.get("confidence_level", 0)),
+                "predicted_demand": int(_number(row, "predicted_demand")),
+                "confidence_level": _number(row, "confidence_level"),
                 "demand_trend": str(row.get("demand_trend", "stable")),
-                "current_stock": int(row.get("current_stock", 0)),
+                "current_stock": int(_number(row, "current_stock")),
                 "stock_risk_level": str(row.get("stock_risk_level", "unknown")),
-                "recommended_order_qty": int(row.get("recommended_order_qty", 0)),
-                "supplier_score": float(row.get("supplier_score", 0)),
+                "recommended_order_qty": int(_number(row, "recommended_order_qty")),
+                "supplier_score": _number(row, "supplier_score"),
                 "best_supplier": str(row.get("best_supplier", "")),
-                "lead_time_days": float(row.get("lead_time_days", 0)),
+                "lead_time_days": _number(row, "lead_time_days"),
                 "delay_risk": str(row.get("delay_risk", "unknown")),
-                "avg_delay": float(row.get("avg_delay", 0)),
-                "profit_margin": float(row.get("profit_margin", 0)),
-                "revenue_forecast": float(row.get("revenue_forecast", 0)),
+                "avg_delay": _number(row, "avg_delay"),
+                "profit_margin": _number(row, "profit_margin"),
+                "revenue_forecast": _number(row, "revenue_forecast"),
             }
 
             if existing:

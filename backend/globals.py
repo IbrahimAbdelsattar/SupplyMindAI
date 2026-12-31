@@ -173,44 +173,15 @@ def load_ml_model() -> Any:
 
 
 # -----------------------------------------------------------------------------
-# Business logic helpers (used by knowledge/rag.py and services)
+# Business logic helpers (kept for knowledge/rag.py and services; see analytics.py)
 # -----------------------------------------------------------------------------
-def _sales_last_n_days(product_id: str, n: int) -> pd.DataFrame:
-    sales = STORE.sales_daily()
-    sub = sales[sales["product_id"] == product_id].copy()
-    if sub.empty:
-        return sub
-    max_dt = sub["date"].max()
-    start = max_dt - pd.Timedelta(days=n - 1)
-    return sub[sub["date"] >= start]
-
-
 def _daily_demand_stats(product_id: str) -> tuple[float, float]:
-    last = _sales_last_n_days(product_id, 60)
-    if last.empty:
-        return 0.0, 0.0
-    qty = last["qty"] if "qty" in last.columns else last["total_qty"]
-    return float(qty.mean()), float(qty.std(ddof=0) if len(qty) > 1 else 0.0)
+    from backend.analytics import daily_demand_stats
+
+    return daily_demand_stats(STORE, product_id)
 
 
 def _latest_inventory_level(product_id: str) -> int:
-    inv = STORE.inventory()
-    sub = inv[inv["product_id"] == product_id]
-    if sub.empty:
-        return 0
-    latest = sub.sort_values("date").iloc[-1]
-    for col in ["stock_level", "stock", "stockLevel"]:
-        if col in latest:
-            val = latest[col]
-            try:
-                return int(val) if not pd.isna(val) else 0
-            except (ValueError, TypeError):
-                return 0
-    numeric_cols = [c for c in sub.columns if c not in {"date", "product_id"}]
-    if numeric_cols:
-        val = latest[numeric_cols[0]]
-        try:
-            return int(val) if not pd.isna(val) else 0
-        except (ValueError, TypeError):
-            return 0
-    return 0
+    from backend.analytics import latest_inventory_level
+
+    return latest_inventory_level(STORE, product_id)

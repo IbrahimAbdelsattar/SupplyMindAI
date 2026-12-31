@@ -15,13 +15,7 @@ from backend.dependencies import _get_current_user, require_permission
 from backend.auth.rbac import Permission
 from backend.globals import DATA_DIR, PROJECT_ROOT, STORE
 from backend.routers.materials import router as materials_router
-from backend.analytics import (
-    daily_demand_stats,
-    lead_time_days as calc_lead_time,
-    safety_stock as calc_safety_stock,
-    risk_level as calc_risk_level,
-    latest_inventory_level,
-)
+from backend.analytics import LOW_COVERAGE_DAYS, latest_stock, reorder_plan, stock_positions
 
 
 router = APIRouter(prefix="/api/v1/inventory", tags=["inventory"])
@@ -58,19 +52,21 @@ def list_inventory(user: dict = Depends(_get_current_user)) -> dict[str, Any]:
         prods = STORE.products()
         merged = inv.merge(prods, on="product_id", how="left", suffixes=("", "_prod"))
         items = merged.fillna("").to_dict(orient="records")
-        latest = inv.sort_values("date").groupby("product_id").last().reset_index() if not inv.empty else inv
-        total_products = int(latest["product_id"].nunique()) if not latest.empty else 0
-        total_units = int(latest["stock"].sum()) if not latest.empty else 0
-        critical_count = int((latest["stock"] <= 5).sum()) if not latest.empty else 0
-        low_count = int(((latest["stock"] > 5) & (latest["stock"] <= 20)).sum()) if not latest.empty else 0
-        healthy_count = int((latest["stock"] > 20).sum()) if not latest.empty else 0
-        active_count = int((latest["stock"] > 0).sum()) if not latest.empty else 0
-        inactive_count = total_products - active_count
+        positions = stock_positions(prods, inv, STORE.sales_daily())
+        statuses = [p.status for p in positions]
+        total_products = len(positions)
+        total_units = sum(p.stock for p in positions)
+        critical_count = statuses.count("out")
+        low_count = statuses.count("low")
+        healthy_count = statuses.count("healthy")
+        inactive_count = critical_count
+        active_count = total_products - inactive_count
         return {
             "items": items,
             "total": len(items),
             "summary": {
-                "asOf": str(datetime.now(timezone.utc).date()),
+                "asOf": str(pd.to_datetime(inv["date"]).max().date()) if not inv.empty else None,
+                "lowCoverageDays": LOW_COVERAGE_DAYS,
                 "totalProducts": total_products,
                 "activeProducts": active_count,
                 "inactiveProducts": inactive_count,
@@ -109,48 +105,22 @@ def inventory_optimize_list(limit: int = Query(20, ge=1, le=500), user: dict = D
 
     try:
         prods = STORE.products()
-        inv = STORE.inventory()
-        sales = STORE.sales_daily()
         items = []
         for _, r in prods.head(limit).iterrows():
             pid = str(r["product_id"])
-            pname = str(r.get("product_name", pid))
-
-            mean_d, std_d = daily_demand_stats(STORE, pid)
-            lt = calc_lead_time(STORE, pid)
-            safety = calc_safety_stock(std_d, lt)
-            rop = int(round(mean_d * lt + safety))
-            stock = latest_inventory_level(STORE, pid)
-
-            days_supply = (stock / mean_d) if mean_d > 0 else 0.0
-            risk = calc_risk_level(days_supply)
-
-            # Economic Order Quantity
-            annual_d = mean_d * 365.0
-            min_p = float(r.get("min_price", 0.0)) or 0.0
-            max_p = float(r.get("max_price", 0.0)) or 0.0
-            avg_p = (min_p + max_p) / 2.0 if (min_p + max_p) > 0 else 10.0
-
-            unit_price = float(r.get("unit_price", 0.0)) or avg_p
-            purchase_price = float(r.get("purchase_price", 0.0)) or (unit_price * 0.7)
-
-            S = 50.0
-            H = max(1.0, 0.2 * max_p) if max_p > 0 else 2.0
-            eoq = int(round(((2 * annual_d * S) / H) ** 0.5)) if annual_d > 0 else 0
-            reorder_qty = max(eoq, max(0, rop - stock))
-
-            savings = max(0.0, (stock - rop - safety) * (unit_price - purchase_price) * 0.05)
-
+            plan = reorder_plan(STORE, pid)
             items.append({
                 "product_id": pid,
-                "product_name": pname,
-                "currentStock": stock,
-                "reorderPoint": rop,
-                "reorderQty": reorder_qty,
-                "safetyStock": safety,
-                "leadTime": lt,
-                "costSavings": round(savings, 2),
-                "riskLevel": risk,
+                "product_name": str(r.get("product_name", pid)),
+                "currentStock": plan.stock,
+                "dailyDemand": round(plan.daily_demand, 1),
+                "reorderPoint": plan.reorder_point,
+                "reorderQty": plan.reorder_qty,
+                "targetStock": plan.target_stock,
+                "safetyStock": plan.safety_stock,
+                "leadTime": plan.lead_time,
+                "costSavings": plan.excess_holding_cost,
+                "riskLevel": plan.risk,
             })
         return items
     except Exception as exc:
@@ -322,7 +292,7 @@ def inventory_summary(user: dict = Depends(_get_current_user)):
     try:
         prods = STORE.products()
         inv = STORE.inventory()
-        return {"total_products": len(prods), "total_inventory": int(inv["stock"].sum()) if not inv.empty else 0}
+        return {"total_products": len(prods), "total_inventory": sum(latest_stock(inv).values())}
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc))
 
@@ -330,11 +300,12 @@ def inventory_summary(user: dict = Depends(_get_current_user)):
 @router.get("/health")
 def inventory_health(user: dict = Depends(_get_current_user)):
     try:
-        inv = STORE.inventory()
-        latest = inv.sort_values("date").groupby("product_id").last().reset_index()
-        stockouts = int((latest["stock"] <= 0).sum())
-        low_stock = int(((latest["stock"] > 0) & (latest["stock"] <= 10)).sum())
-        healthy = int((latest["stock"] > 10).sum())
+        statuses = [
+            p.status for p in stock_positions(STORE.products(), STORE.inventory(), STORE.sales_daily())
+        ]
+        stockouts = statuses.count("out")
+        low_stock = statuses.count("low")
+        healthy = statuses.count("healthy")
         return {
             "stockouts": stockouts,
             "low_stock": low_stock,

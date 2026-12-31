@@ -1,74 +1,41 @@
 from __future__ import annotations
 
-import json
-import os
 from datetime import datetime, timezone, timedelta
-from pathlib import Path
 
 import pandas as pd
 from fastapi import APIRouter, Depends
 
+from backend.analytics import (
+    LOW_COVERAGE_DAYS,
+    StockPosition,
+    daily_demand,
+    inventory_health_pct,
+    latest_stock,
+    load_model_metrics,
+    model_status,
+    reorder_plan,
+    stock_positions,
+)
 from backend.dependencies import _get_current_user
-from backend.globals import PROJECT_ROOT, STORE
+from backend.globals import STORE
 
 router = APIRouter(prefix="/api/v1/command-center", tags=["command-center"])
 
-METRICS_PATH = PROJECT_ROOT / "ml_platform" / "models" / "model_metrics.json"
-
-
-def _get_latest_stock(pid: str, inv: pd.DataFrame) -> int:
-    sub = inv[inv["product_id"] == pid]
-    if sub.empty:
-        return 0
-    try:
-        return int(sub.sort_values("date").iloc[-1]["stock"])
-    except (ValueError, TypeError):
-        return 0
-
-
-def _load_model_metrics() -> dict:
-    if METRICS_PATH.exists():
-        try:
-            with open(METRICS_PATH) as f:
-                return json.load(f)
-        except Exception:
-            pass
-    return {}
-
-
-def _build_morning_brief(
-    prods: pd.DataFrame, inv: pd.DataFrame, sales: pd.DataFrame, mlops: dict
-) -> dict:
+def _build_morning_brief(positions: list[StockPosition], mlops: dict) -> dict:
     now = datetime.now(timezone.utc)
 
-    stockout_products = []
-    low_stock_products = []
-    healthy_products = []
-
-    for _, r in prods.iterrows():
-        pid = str(r["product_id"])
-        stock = _get_latest_stock(pid, inv)
-        if stock <= 0:
-            stockout_products.append(pid)
-        else:
-            sales_sub = sales[sales["product_id"] == pid]
-            qty_col = "qty" if "qty" in sales_sub.columns else "total_qty"
-            demand = float(sales_sub[qty_col].tail(30).mean()) if not sales_sub.empty else 0.0
-            demand = demand if not pd.isna(demand) else 0.0
-            if demand > 0 and stock / demand < 5:
-                low_stock_products.append(pid)
-            else:
-                healthy_products.append(pid)
-
+    stockout_products = [p for p in positions if p.status == "out"]
+    # Least stock left first, so the top priority is the most urgent product.
+    low_stock_products = sorted(
+        (p for p in positions if p.status == "low"), key=lambda p: p.coverage_days or 0
+    )
     critical_count = len(stockout_products)
     warning_count = len(low_stock_products)
-    healthy_count = len(healthy_products)
+    healthy_count = len(positions) - critical_count - warning_count
+    inventory_health = inventory_health_pct(positions)
 
-    total_products = len(prods) if not prods.empty else 0
-    inventory_health = round(healthy_count / max(total_products, 1) * 100, 1)
-
-    accuracy_pct = mlops.get("accuracy_pct", 0)
-    forecast_accuracy = round(accuracy_pct, 1) if accuracy_pct else 95.0
+    accuracy_pct = mlops.get("accuracy_pct")
+    forecast_accuracy = None if accuracy_pct is None else round(accuracy_pct, 1)
 
     if critical_count > 0:
         supply_chain_status = "critical"
@@ -85,7 +52,8 @@ def _build_morning_brief(
     if healthy_count > 0:
         exec_parts.append(f"{healthy_count} product{'s' if healthy_count != 1 else ''} operating normally")
     exec_parts.append(f"Inventory health is at {inventory_health}%")
-    exec_parts.append(f"Forecast accuracy at {forecast_accuracy}%")
+    if forecast_accuracy is not None:
+        exec_parts.append(f"Forecast accuracy at {forecast_accuracy}%")
     executive_summary = ". ".join(exec_parts) + "."
     if not executive_summary.strip():
         executive_summary = "All systems are operating within normal parameters."
@@ -98,25 +66,18 @@ def _build_morning_brief(
     if healthy_count > 0:
         parts_ar.append(f"منتجات بحالة طبيعية: {healthy_count}")
     parts_ar.append(f"صحة المخزون {inventory_health}%")
-    parts_ar.append(f"دقة التوقعات {forecast_accuracy}%")
+    if forecast_accuracy is not None:
+        parts_ar.append(f"دقة التوقعات {forecast_accuracy}%")
     executive_summary_ar = "، ".join(parts_ar) + "."
 
     top_priority = ""
     top_priorityAr = ""
     if stockout_products:
-        pname = stockout_products[0]
-        for _, r in prods.iterrows():
-            if str(r["product_id"]) == pname:
-                pname = str(r.get("product_name", pname))
-                break
+        pname = stockout_products[0].product_name
         top_priority = f"Replenish {pname} immediately — currently out of stock"
         top_priorityAr = f"إعادة توريد {pname} فوريًا — نفد المخزون حالياً"
     elif low_stock_products:
-        pname = low_stock_products[0]
-        for _, r in prods.iterrows():
-            if str(r["product_id"]) == pname:
-                pname = str(r.get("product_name", pname))
-                break
+        pname = low_stock_products[0].product_name
         top_priority = f"Reorder {pname} soon — stock critically low"
         top_priorityAr = f"إعادة طلب {pname} قريبًا — مخزون منخفض بشكل حرج"
     else:
@@ -133,27 +94,21 @@ def _build_morning_brief(
         "topPriority": top_priority,
         "topPriorityAr": top_priorityAr,
         "forecastAccuracy": forecast_accuracy,
+        "forecastStatus": model_status(mlops),
         "inventoryHealth": inventory_health,
         "supplyChainStatus": supply_chain_status,
     }
 
 
-def _build_alerts(prods: pd.DataFrame, inv: pd.DataFrame, sales: pd.DataFrame) -> list[dict]:
+def _build_alerts(positions: list[StockPosition]) -> list[dict]:
     now = datetime.now(timezone.utc)
     alerts: list[dict] = []
 
-    for _, r in prods.iterrows():
-        pid = str(r["product_id"])
-        pname = str(r.get("product_name", pid))
-        cat = str(r.get("category", ""))
-        stock = _get_latest_stock(pid, inv)
+    for position in positions:
+        pid, pname, cat = position.product_id, position.product_name, position.category
+        stock = position.stock
 
-        sales_sub = sales[sales["product_id"] == pid]
-        qty_col = "qty" if "qty" in sales_sub.columns else "total_qty"
-        demand = float(sales_sub[qty_col].tail(30).mean()) if not sales_sub.empty else 0.0
-        demand = demand if not pd.isna(demand) else 0.0
-
-        if stock <= 0:
+        if position.status == "out":
             alerts.append({
                 "id": f"alert-stockout-{pid}",
                 "title": f"Stockout: {pname}",
@@ -172,8 +127,8 @@ def _build_alerts(prods: pd.DataFrame, inv: pd.DataFrame, sales: pd.DataFrame) -
                 "actionLabel": "Expedite Replenishment",
                 "actionLabelAr": "تسريع التجديد",
             })
-        elif demand > 0 and stock / demand < 5:
-            coverage = stock / demand
+        elif position.status == "low":
+            coverage = position.coverage_days
             alerts.append({
                 "id": f"alert-low-{pid}",
                 "title": f"Low Stock: {pname}",
@@ -184,7 +139,7 @@ def _build_alerts(prods: pd.DataFrame, inv: pd.DataFrame, sales: pd.DataFrame) -
                 "status": "active",
                 "metric": f"{stock} units ({coverage:.1f}d coverage)",
                 "currentValue": str(stock),
-                "threshold": f"< {int(demand * 5)}",
+                "threshold": f"< {int(position.daily_demand * LOW_COVERAGE_DAYS)}",
                 "triggeredAt": now.isoformat(),
                 "affectedProducts": [pid],
                 "source": "Inventory Monitor",
@@ -197,193 +152,90 @@ def _build_alerts(prods: pd.DataFrame, inv: pd.DataFrame, sales: pd.DataFrame) -
     return alerts
 
 
-def _build_recommendations(
-    prods: pd.DataFrame, inv: pd.DataFrame, sales: pd.DataFrame, alerts: list[dict]
-) -> list[dict]:
+def _build_recommendations(positions: list[StockPosition], alerts: list[dict]) -> list[dict]:
     recs: list[dict] = []
-    now = datetime.now(timezone.utc)
-
-    price_map: dict[str, float] = {}
-    for _, r in prods.iterrows():
-        pid = str(r["product_id"])
-        min_p = float(r.get("min_price", 1500.0)) or 1500.0
-        max_p = float(r.get("max_price", 2500.0)) or 2500.0
-        price_map[pid] = (min_p + max_p) / 2.0
+    by_id = {p.product_id: p for p in positions}
 
     for alert in alerts:
-        pid = alert["affectedProducts"][0] if alert.get("affectedProducts") else None
-        if not pid:
+        position = by_id.get((alert.get("affectedProducts") or [None])[0])
+        if position is None:
             continue
+        pid, pname = position.product_id, position.product_name
+        plan = reorder_plan(STORE, pid)
+        emergency = alert["severity"] == "critical"
+        left = position.coverage_days
+        # Stock that runs out before a delivery can arrive leaves days without sales.
+        gap = max(0.0, plan.lead_time - left) if left is not None else 0.0
 
-        pname = pid
-        for _, r in prods.iterrows():
-            if str(r["product_id"]) == pid:
-                pname = str(r.get("product_name", pid))
-                break
-
-        price = price_map.get(pid, 1500.0)
-        stock = _get_latest_stock(pid, inv)
-
-        if alert["severity"] == "critical":
-            est_loss = round(price * 30, 0)
-            recs.append({
-                "id": f"rec-{pid}-replenish",
-                "title": f"Emergency Replenishment: {pname}",
-                "titleAr": f"إعادة توريد طارئة: {pname}",
-                "description": f"Place emergency order for {pname}. Current stock: {stock}. Prevents estimated ${est_loss:,.0f} stock-out loss.",
-                "descriptionAr": f"تقديم طلب طارئ لـ {pname}. المخزون الحالي: {stock}. يمنع خسائر مقدرة بـ ${est_loss:,.0f}.",
-                "priority": "urgent",
-                "category": "Inventory",
-                "categoryAr": "المخزون",
-                "impact": f"Prevents ${est_loss:,.0f} stock-out loss",
-                "impactAr": f"يمنع خسائر نفاد المخزون المقدرة بـ ${est_loss:,.0f}",
-                "confidence": 95,
-                "estimatedSavings": f"${est_loss:,.0f}",
-                "estimatedSavingsAr": f"${est_loss:,.0f}",
-                "actionLabel": "Create Emergency PO",
-                "actionLabelAr": "إنشاء طلب شراء طارئ",
-                "relatedAlertId": alert["id"],
-            })
-        elif alert["severity"] in ("high", "medium"):
-            recs.append({
-                "id": f"rec-{pid}-reorder",
-                "title": f"Reorder {pname}",
-                "titleAr": f"إعادة طلب {pname}",
-                "description": f"Stock is running low for {pname}. Initiate standard reorder to prevent stockout.",
-                "descriptionAr": f"المخزون منخفض لـ {pname}. ابدأ إعادة الطلب العادية لمنع نفاد المخزون.",
-                "priority": "high" if alert["severity"] == "high" else "medium",
-                "category": "Inventory",
-                "categoryAr": "المخزون",
-                "impact": "Maintains service level above 95%",
-                "impactAr": "يحافظ على مستوى الخدمة فوق 95%",
-                "confidence": 88,
-                "actionLabel": "Create PO",
-                "actionLabelAr": "إنشاء طلب شراء",
-                "relatedAlertId": alert["id"],
-            })
+        recs.append({
+            "id": f"rec-{pid}-{'replenish' if emergency else 'reorder'}",
+            "title": f"{'Emergency Replenishment' if emergency else 'Reorder'}: {pname}",
+            "titleAr": f"{'إعادة توريد طارئة' if emergency else 'إعادة طلب'}: {pname}",
+            "description": (
+                f"Order {plan.reorder_qty:,} units. Stock: {plan.stock:,}, "
+                f"reorder point: {plan.reorder_point:,}, supplier lead time: {plan.lead_time} days."
+            ),
+            "descriptionAr": (
+                f"اطلب {plan.reorder_qty:,} وحدة. المخزون: {plan.stock:,}، "
+                f"نقطة إعادة الطلب: {plan.reorder_point:,}، مدة التوريد: {plan.lead_time} يوم."
+            ),
+            "priority": "urgent" if emergency else "high" if alert["severity"] == "high" else "medium",
+            "category": "Inventory",
+            "categoryAr": "المخزون",
+            "impact": (
+                f"Stock may run out about {gap:.0f} days before a new delivery arrives"
+                if gap >= 1 else "Refills stock before it runs out"
+            ),
+            "impactAr": (
+                f"قد ينفد المخزون قبل وصول التوريد بحوالي {gap:.0f} يوم"
+                if gap >= 1 else "يعيد ملء المخزون قبل نفاده"
+            ),
+            "actionLabel": "Create Emergency PO" if emergency else "Create PO",
+            "actionLabelAr": "إنشاء طلب شراء طارئ" if emergency else "إنشاء طلب شراء",
+            "relatedAlertId": alert["id"],
+        })
 
     return recs
 
 
 def _build_health_metrics(
-    prods: pd.DataFrame, inv: pd.DataFrame, sales: pd.DataFrame, mlops: dict
+    positions: list[StockPosition], inv: pd.DataFrame, sales: pd.DataFrame, mlops: dict
 ) -> list[dict]:
-    # 1. Precalculate current metrics
-    total_products = len(prods) if not prods.empty else 0
-    total_stock = 0
-    stockout_count = 0
-    low_count = 0
+    total_products = max(len(positions), 1)
+    demand = {p.product_id: p.daily_demand for p in positions}
 
-    for _, r in prods.iterrows():
-        pid = str(r["product_id"])
-        stock = _get_latest_stock(pid, inv)
-        total_stock += stock
-        if stock <= 0:
-            stockout_count += 1
-        else:
-            sales_sub = sales[sales["product_id"] == pid]
-            qty_col = "qty" if "qty" in sales_sub.columns else "total_qty"
-            demand = float(sales_sub[qty_col].tail(30).mean()) if not sales_sub.empty else 0.0
-            demand = demand if not pd.isna(demand) else 0.0
-            if demand > 0 and stock / demand < 5:
-                low_count += 1
+    def measure(stock: dict[str, int], sold_last_90_days: float) -> tuple[float, float, float]:
+        day = [
+            StockPosition(pid, pid, "", int(stock.get(pid, 0)), rate) for pid, rate in demand.items()
+        ]
+        out_rate = round(sum(p.status == "out" for p in day) / total_products * 100, 1)
+        units = max(1, sum(max(0, p.stock) for p in day))
+        return inventory_health_pct(day), out_rate, round(sold_last_90_days / 90 * 365 / units, 1)
 
-    qty_col = "qty" if "qty" in sales.columns else "total_qty"
-    total_sold = int(sales[qty_col].sum()) if not sales.empty else 0
-    daily_rate = total_sold / max(90, 1)
-    turnover = daily_rate / max(total_stock, 1)
+    # The last 14 days of data, ending with the stock as it is now (including corrections
+    # made after the recorded sales end).
+    history: list[tuple[float, float, float]] = []
+    sold = pd.Series(dtype=float)
+    if not sales.empty and not inv.empty:
+        end = pd.to_datetime(sales["date"]).max().normalize()
+        sold = daily_demand(sales, 90 + 14).sum(axis=1).rolling(90).sum()
+        levels = inv.pivot_table(index="date", columns="product_id", values="stock", aggfunc="last")
+        levels = levels.sort_index().ffill()
+        for day in pd.date_range(end - timedelta(days=13), end - timedelta(days=1)):
+            known = levels.loc[:day]
+            if not known.empty:
+                row = known.iloc[-1].fillna(0)
+                history.append(measure({str(k): int(v) for k, v in row.items()}, float(sold[day])))
+    history.append(measure(latest_stock(inv), float(sold.iloc[-1]) if len(sold) else 0.0))
 
-    stockout_rate = round(stockout_count / max(total_products, 1) * 100, 1)
-    inventory_health = round((total_products - stockout_count - low_count) / max(total_products, 1) * 100, 1)
+    inventory_health_hist = [h[0] for h in history]
+    stockout_rate_hist = [h[1] for h in history]
+    turnover_hist = [h[2] for h in history]
+    inventory_health, stockout_rate, turnover = history[-1]
 
-    accuracy_pct = mlops.get("accuracy_pct", 0) if mlops else 0
-    forecast_accuracy = round(accuracy_pct, 1) if accuracy_pct else 95.0
+    from backend.routers.mlops import model_accuracy_history
 
-    # 2. Build history over the last 14 unique dates (corresponding to roughly 2 weeks of history)
-    # We choose 14 points to make the sparklines clean and aligned with standard dashboard layouts.
-    try:
-        inv_df = inv.copy()
-        if not inv_df.empty and "date" in inv_df.columns:
-            inv_df["date"] = pd.to_datetime(inv_df["date"])
-            unique_dates = sorted(inv_df["date"].unique())
-            history_dates = unique_dates[-14:]
-        else:
-            history_dates = []
-    except Exception:
-        history_dates = []
-
-    sales_df = sales.copy()
-    if not sales_df.empty and "date" in sales_df.columns:
-        sales_df["date"] = pd.to_datetime(sales_df["date"])
-
-    # Map product average daily demand (over the whole sales dataset) to speed up checks
-    demand_map = {}
-    if not prods.empty:
-        for pid in prods["product_id"].unique():
-            sales_sub = sales[sales["product_id"] == pid]
-            demand_map[pid] = float(sales_sub[qty_col].tail(30).mean()) if not sales_sub.empty else 0.0
-
-    # Initialize histories
-    inventory_health_hist = []
-    stockout_rate_hist = []
-    turnover_hist = []
-
-    if history_dates:
-        for d in history_dates:
-            inv_on_date = inv_df[inv_df["date"] == d]
-            s_count = 0
-            l_count = 0
-            st_on_date = 0
-            for pid in prods["product_id"].unique():
-                sub = inv_on_date[inv_on_date["product_id"] == pid]
-                if not sub.empty:
-                    st = int(sub.iloc[0]["stock"])
-                else:
-                    prev = inv_df[(inv_df["product_id"] == pid) & (inv_df["date"] < d)]
-                    st = int(prev.sort_values("date").iloc[-1]["stock"]) if not prev.empty else 0
-                
-                st_on_date += st
-                dmd = demand_map.get(pid, 0.0)
-                if st <= 0:
-                    s_count += 1
-                elif dmd > 0 and st / dmd < 5:
-                    l_count += 1
-
-            # Health
-            ih = (total_products - s_count - l_count) / max(total_products, 1) * 100
-            inventory_health_hist.append(round(ih, 1))
-
-            # Stockout rate
-            sr = s_count / max(total_products, 1) * 100
-            stockout_rate_hist.append(round(sr, 1))
-
-            # Turnover
-            if not sales_df.empty:
-                recent_sales = sales_df[(sales_df["date"] <= d) & (sales_df["date"] >= d - timedelta(days=30))]
-                u_sold = int(recent_sales[qty_col].sum()) if not recent_sales.empty else 0
-                dy_rate = u_sold / 30.0
-                turn = dy_rate / max(st_on_date, 1)
-                turnover_hist.append(round(turn * 365, 1))
-            else:
-                turnover_hist.append(0.0)
-    else:
-        # Fallbacks if history cannot be computed
-        inventory_health_hist = [inventory_health] * 14
-        stockout_rate_hist = [stockout_rate] * 14
-        turnover_hist = [round(turnover * 365, 1)] * 14
-
-    # Build forecast accuracy history
-    forecast_accuracy_hist = []
-    from backend.routers.mlops import _compute_model_accuracy
-    try:
-        acc_points = _compute_model_accuracy()
-        forecast_accuracy_hist = [pt["accuracy"] for pt in acc_points[-14:]]
-    except Exception:
-        pass
-    if not forecast_accuracy_hist:
-        forecast_accuracy_hist = [forecast_accuracy - 1.5, forecast_accuracy - 1.0, forecast_accuracy - 0.5, forecast_accuracy]
-        while len(forecast_accuracy_hist) < 14:
-            forecast_accuracy_hist.insert(0, forecast_accuracy_hist[0])
+    forecast_accuracy_hist = [point["accuracy"] for point in model_accuracy_history(mlops)]
 
     # Now calculate trend status and values dynamically based on history
     def get_trend_info(hist, is_lower_better=False):
@@ -402,7 +254,12 @@ def _build_health_metrics(
             trend = "up" if is_lower_better else "down"
             return trend, f"{diff:.1f}%"
 
-    forecast_trend, forecast_trend_val = get_trend_info(forecast_accuracy_hist)
+    # Single months are noisy, so compare the two halves of the year.
+    half = len(forecast_accuracy_hist) // 2
+    forecast_trend, forecast_trend_val = get_trend_info(
+        [sum(forecast_accuracy_hist[:half]) / half, sum(forecast_accuracy_hist[-half:]) / half]
+        if half else []
+    )
     inv_trend, inv_trend_val = get_trend_info(inventory_health_hist)
     stockout_trend, stockout_trend_val = get_trend_info(stockout_rate_hist, is_lower_better=True)
     
@@ -422,20 +279,24 @@ def _build_health_metrics(
         turn_trend = "flat"
         turn_trend_val = "0.0x"
 
-    return [
-        {
+    metrics = []
+    if mlops.get("accuracy_pct") is not None:
+        metrics.append({
             "id": "hm-forecast",
             "label": "Forecast Accuracy",
             "labelAr": "دقة التوقعات",
-            "value": forecast_accuracy,
+            "value": round(mlops["accuracy_pct"], 1),
             "unit": "%",
             "unitAr": "%",
-            "target": 95,
+            # The score to beat: assuming next month repeats this month.
+            "target": mlops["baseline"]["accuracy_pct"],
             "trend": forecast_trend,
             "trendValue": forecast_trend_val,
-            "status": "healthy" if forecast_accuracy >= 90 else "warning" if forecast_accuracy >= 75 else "critical",
+            "status": "healthy" if model_status(mlops) == "healthy" else "warning",
             "sparkData": forecast_accuracy_hist,
-        },
+        })
+
+    return metrics + [
         {
             "id": "hm-inventory",
             "label": "Inventory Health",
@@ -466,13 +327,13 @@ def _build_health_metrics(
             "id": "hm-turnover",
             "label": "Inventory Turnover",
             "labelAr": "دوران المخزون",
-            "value": round(turnover * 365, 1),
+            "value": turnover,
             "unit": "x/yr",
             "unitAr": " مرة/سنة",
             "target": 12,
             "trend": turn_trend,
             "trendValue": turn_trend_val,
-            "status": "healthy" if turnover * 365 > 10 else "warning" if turnover * 365 > 5 else "critical",
+            "status": "healthy" if turnover > 10 else "warning" if turnover > 5 else "critical",
             "sparkData": turnover_hist,
         },
     ]
@@ -487,8 +348,10 @@ def _build_insights(
     qty_col = "qty" if "qty" in sales.columns else "total_qty"
 
     if not sales.empty and "date" in sales.columns:
-        recent = sales[sales["date"].astype(str) >= str((now - timedelta(days=30)).date())]
-        older = sales[(sales["date"].astype(str) >= str((now - timedelta(days=60)).date())) & (sales["date"].astype(str) < str((now - timedelta(days=30)).date()))]
+        # Compare the last two 30-day windows that have data.
+        end = pd.to_datetime(sales["date"]).max().normalize()
+        recent = sales[sales["date"] > end - timedelta(days=30)]
+        older = sales[(sales["date"] > end - timedelta(days=60)) & (sales["date"] <= end - timedelta(days=30))]
         recent_total = int(recent[qty_col].sum()) if not recent.empty else 0
         older_total = int(older[qty_col].sum()) if not older.empty else 0
         if older_total > 0:
@@ -502,7 +365,6 @@ def _build_insights(
                     "body": f"30-day demand has {direction} {abs(change_pct)}% compared to the previous 30 days. {'Consider adjusting safety stock levels.' if change_pct > 0 else 'Review promotional activity or market conditions.'}",
                     "bodyAr": f"{'زاد' if change_pct > 0 else 'انخفاض'} الطلب خلال 30 يومًا بنسبة {abs(change_pct)}% مقارنة بالـ 30 يومًا السابقة.",
                     "category": "trend",
-                    "confidence": 85,
                     "timestamp": (now - timedelta(hours=2)).isoformat(),
                     "source": "Demand Intelligence",
                     "sourceAr": "ذكاء الطلب",
@@ -518,7 +380,6 @@ def _build_insights(
             "body": f"The following products need urgent replenishment: {', '.join(stockout_pids[:5])}. Delayed action may result in lost sales and reduced customer satisfaction.",
             "bodyAr": f"المنتجات التالية تحتاج إعادة توريد عاجلة: {', '.join(stockout_pids[:5])}.",
             "category": "risk",
-            "confidence": 95,
             "timestamp": now.isoformat(),
             "source": "Inventory Monitor",
             "sourceAr": "مراقب المخزون",
@@ -537,7 +398,6 @@ def _build_insights(
                 "body": f"Inventory spans {len(categories)} categories ({', '.join(str(c) for c in categories[:4])}). Monitor category-level demand patterns for optimal allocation.",
                 "bodyAr": f"المخزون يمتد عبر {len(categories)} فئات.",
                 "category": "optimization",
-                "confidence": 75,
                 "timestamp": (now - timedelta(hours=6)).isoformat(),
                 "source": "Portfolio Analyzer",
                 "sourceAr": "محلل المحفظة",
@@ -547,7 +407,7 @@ def _build_insights(
     return insights
 
 
-def _build_timeline(alerts: list[dict], mlops: dict) -> list[dict]:
+def _build_timeline(alerts: list[dict], mlops: dict, sales: pd.DataFrame) -> list[dict]:
     now = datetime.now(timezone.utc)
     events: list[dict] = []
 
@@ -569,21 +429,23 @@ def _build_timeline(alerts: list[dict], mlops: dict) -> list[dict]:
             "id": "evt-mlops-retrain",
             "title": "Model retrained",
             "titleAr": "إعادة تدريب النموذج",
-            "description": f"Model trained at {trained_at}",
-            "descriptionAr": f"تم تدريب النموذج في {trained_at}",
+            "description": f"Model trained on {trained_at[:10]}",
+            "descriptionAr": f"تم تدريب النموذج في {trained_at[:10]}",
             "timestamp": trained_at,
             "type": "forecast",
         })
 
-    events.append({
-        "id": "evt-system-sync",
-        "title": "System operational",
-        "titleAr": "النظام يعمل",
-        "description": "All data pipelines active and healthy",
-        "descriptionAr": "جميع خطوط البيانات نشطة وسليمة",
-        "timestamp": now.isoformat(),
-        "type": "system",
-    })
+    if not sales.empty:
+        through = pd.to_datetime(sales["date"]).max().date()
+        events.append({
+            "id": "evt-data-through",
+            "title": "Latest sales data",
+            "titleAr": "أحدث بيانات المبيعات",
+            "description": f"Sales are recorded through {through}",
+            "descriptionAr": f"المبيعات مسجلة حتى {through}",
+            "timestamp": datetime(through.year, through.month, through.day, tzinfo=timezone.utc).isoformat(),
+            "type": "system",
+        })
 
     events.sort(key=lambda e: e.get("timestamp", ""), reverse=True)
     return events[:8]
@@ -648,7 +510,7 @@ def _build_quick_actions(mlops: dict) -> list[dict]:
     ]
 
 
-def _build_supply_chain_nodes(prods: pd.DataFrame, inv: pd.DataFrame) -> list[dict]:
+def _build_supply_chain_nodes(prods: pd.DataFrame, positions: list[StockPosition]) -> list[dict]:
     """Build supply chain network from real data sources."""
     suppliers = STORE.suppliers()
     raw_materials = STORE.raw_materials()
@@ -731,17 +593,9 @@ def _build_supply_chain_nodes(prods: pd.DataFrame, inv: pd.DataFrame) -> list[di
     }
 
     # --- Warehouse ---
-    stockout_count = 0
-    total_stock = 0
-    low_stock_count = 0
-    for _, r in prods.iterrows():
-        pid = str(r["product_id"])
-        stock = _get_latest_stock(pid, inv)
-        total_stock += stock
-        if stock <= 0:
-            stockout_count += 1
-        elif stock < 200:
-            low_stock_count += 1
+    total_stock = sum(max(0, p.stock) for p in positions)
+    stockout_count = sum(p.status == "out" for p in positions)
+    low_stock_count = sum(p.status == "low" for p in positions)
 
     if stockout_count > 2:
         wh_status = "critical"
@@ -812,18 +666,18 @@ def command_center_dashboard(user: dict = Depends(_get_current_user)):
     prods = STORE.products()
     inv = STORE.inventory()
     sales = STORE.sales_daily()
-    mlops = _load_model_metrics()
-
-    alerts = _build_alerts(prods, inv, sales)
+    mlops = load_model_metrics()
+    positions = stock_positions(prods, inv, sales)
+    alerts = _build_alerts(positions)
 
     return {
-        "morningBrief": _build_morning_brief(prods, inv, sales, mlops),
+        "morningBrief": _build_morning_brief(positions, mlops),
         "alerts": alerts,
-        "recommendations": _build_recommendations(prods, inv, sales, alerts),
-        "healthMetrics": _build_health_metrics(prods, inv, sales, mlops),
+        "recommendations": _build_recommendations(positions, alerts),
+        "healthMetrics": _build_health_metrics(positions, inv, sales, mlops),
         "insights": _build_insights(prods, inv, sales, alerts),
-        "timeline": _build_timeline(alerts, mlops),
+        "timeline": _build_timeline(alerts, mlops, sales),
         "quickActions": _build_quick_actions(mlops),
-        "supplyChainNodes": _build_supply_chain_nodes(prods, inv),
+        "supplyChainNodes": _build_supply_chain_nodes(prods, positions),
         "copilotMessages": [],
     }

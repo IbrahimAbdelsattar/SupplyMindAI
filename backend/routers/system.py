@@ -14,6 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import FileResponse, StreamingResponse
 
 from backend.auth.rbac import Permission
+from backend.analytics import daily_demand, demand_stats, latest_stock, reorder_plan, stock_positions
 from backend.dependencies import _get_current_user, _utc_now, require_permission
 from backend.db import SessionLocal, User, UserSettings
 from backend.globals import PROJECT_ROOT, MODELS, STORE
@@ -72,28 +73,13 @@ def _build_alerts(user_id: str) -> list[AlertItem]:
     state = _load_alerts_state(user_id)
 
     alerts: list[AlertItem] = []
-    for _, r in prods.iterrows():
-        pid = str(r["product_id"])
-        pname = str(r.get("product_name", pid))
-        cat = str(r.get("category", ""))
+    for position in stock_positions(prods, inv, sales):
+        pid, pname, cat = position.product_id, position.product_name, position.category
 
         # Deterministic ID based on product + condition
         alert_id_base = f"{pid}_{now.strftime('%Y%m%d')}"
 
-        latest = inv[inv["product_id"] == pid]
-        stock = 0
-        if not latest.empty:
-            try:
-                stock = int(latest.sort_values("date").iloc[-1]["stock"])
-            except (ValueError, TypeError):
-                stock = 0
-
-        sales_sub = sales[sales["product_id"] == pid]
-        qty_col = "qty" if "qty" in sales_sub.columns else "total_qty"
-        demand = float(sales_sub[qty_col].tail(30).mean()) if not sales_sub.empty else 0.0
-        demand = demand if not pd.isna(demand) else 0.0
-
-        if stock <= 0:
+        if position.status == "out":
             alert_id = f"alert-stockout-{alert_id_base}"
             ack_info = state["acknowledged"].get(alert_id)
             dismissed = alert_id in state["dismissed"]
@@ -110,8 +96,8 @@ def _build_alerts(user_id: str) -> list[AlertItem]:
                     acknowledged_at=datetime.fromisoformat(ack_info["at"]) if ack_info else None,
                     acknowledged_by=ack_info.get("by") if ack_info else None,
                 ))
-        elif demand > 0 and stock / demand < 5:
-            coverage = stock / demand
+        elif position.status == "low":
+            coverage = position.coverage_days
             alert_id = f"alert-low-{alert_id_base}"
             ack_info = state["acknowledged"].get(alert_id)
             dismissed = alert_id in state["dismissed"]
@@ -217,20 +203,12 @@ REPORT_LABELS = {
 }
 
 
-def _get_latest_stock(product_id: str, inv_df: pd.DataFrame) -> int:
-    sub = inv_df[inv_df["product_id"] == product_id]
-    if sub.empty:
-        return 0
-    try:
-        return int(sub.sort_values("date").iloc[-1]["stock"])
-    except (ValueError, TypeError, KeyError):
-        return 0
-
-
 def _build_inventory_summary() -> pd.DataFrame:
     prods = STORE.products()
     inv = STORE.inventory()
     sales = STORE.sales_daily()
+    stock_levels = latest_stock(inv)
+    demand = demand_stats(sales)["mean"]
 
     rows = []
     for _, r in prods.iterrows():
@@ -243,21 +221,23 @@ def _build_inventory_summary() -> pd.DataFrame:
 
         unit_price = float(r.get("unit_price", 0.0)) or avg_p
         purchase_price = float(r.get("purchase_price", 0.0)) or (unit_price * 0.7)
-        stock = _get_latest_stock(pid, inv)
+        stock = stock_levels.get(pid, 0)
 
         sales_sub = sales[sales["product_id"] == pid]
         qty_col = "qty" if "qty" in sales_sub.columns else "total_qty"
         total_sold = int(sales_sub[qty_col].sum()) if not sales_sub.empty else 0
-        avg_daily = round(float(sales_sub[qty_col].mean()), 2) if not sales_sub.empty else 0
-        coverage_days = round(stock / max(avg_daily, 1), 1) if avg_daily > 0 else 0
+        avg_daily = round(float(demand.get(pid, 0.0)), 2)
+        coverage_days = round(stock / avg_daily, 1) if avg_daily > 0 else None
 
-        risk = "critical" if stock == 0 else "high" if coverage_days < 7 else "medium" if coverage_days < 30 else "low"
+        plan = reorder_plan(STORE, pid)
+        risk = "critical" if stock <= 0 else plan.risk
         margin = round((unit_price - purchase_price) / unit_price * 100, 1) if unit_price > 0 else 0
 
         rows.append({
             "SKU": pid, "Product": pname, "Category": cat,
             "Current Stock": stock, "Avg Daily Demand": avg_daily,
             "Coverage (days)": coverage_days, "Risk Level": risk,
+            "Reorder Point": plan.reorder_point, "Suggested Order": plan.reorder_qty,
             "Unit Price": unit_price, "Purchase Price": purchase_price,
             "Margin %": margin, "Total Sold (all time)": total_sold,
         })
@@ -267,6 +247,7 @@ def _build_inventory_summary() -> pd.DataFrame:
 def _build_sales_performance() -> pd.DataFrame:
     prods = STORE.products()
     sales = STORE.sales_daily()
+    all_days = daily_demand(sales, (sales["date"].max() - sales["date"].min()).days + 1) if not sales.empty else sales
 
     rows = []
     for _, r in prods.iterrows():
@@ -284,11 +265,11 @@ def _build_sales_performance() -> pd.DataFrame:
             continue
 
         total_qty = int(sales_sub[qty_col].sum())
-        avg_daily = round(float(sales_sub[qty_col].mean()), 2)
-        max_daily = int(sales_sub[qty_col].max())
-        revenue = round(total_qty * unit_price, 2)
-        last_30 = sales_sub[sales_sub["date"] >= sales_sub["date"].max() - pd.Timedelta(days=30)]
-        recent_avg = round(float(last_30[qty_col].mean()), 2) if not last_30.empty else 0
+        days = all_days[pid]
+        avg_daily = round(float(days.mean()), 2)
+        max_daily = int(days.max())
+        revenue = round(float(sales_sub["revenue"].sum()) if "revenue" in sales_sub.columns else total_qty * unit_price, 2)
+        recent_avg = round(float(days.iloc[-30:].mean()), 2)
 
         rows.append({
             "SKU": pid, "Product": pname, "Category": cat,
@@ -319,7 +300,7 @@ def _build_abc_analysis() -> pd.DataFrame:
         sales_sub = sales[sales["product_id"] == pid]
         qty_col = "qty" if "qty" in sales_sub.columns else "total_qty"
         total_qty = int(sales_sub[qty_col].sum()) if not sales_sub.empty else 0
-        revenue = round(total_qty * unit_price, 2)
+        revenue = round(float(sales_sub["revenue"].sum()) if "revenue" in sales_sub.columns else total_qty * unit_price, 2)
 
         rows.append({"SKU": pid, "Product": pname, "Category": cat, "Revenue": revenue, "Units Sold": total_qty})
 
@@ -446,20 +427,17 @@ def _build_operations_overview() -> pd.DataFrame:
     sales = STORE.sales_daily()
     purchases = STORE.purchases()
 
-    total_products = len(prods)
-    total_stock = 0
-    stockout_count = 0
-    low_stock_count = 0
-    for _, r in prods.iterrows():
-        pid = str(r["product_id"])
-        stock = _get_latest_stock(pid, inv)
-        total_stock += stock
-        if stock == 0:
-            stockout_count += 1
+    positions = stock_positions(prods, inv, sales)
+    total_products = len(positions)
+    total_stock = sum(p.stock for p in positions)
+    stockout_count = sum(p.status == "out" for p in positions)
+    low_stock_count = sum(p.status == "low" for p in positions)
 
     qty_col = "qty" if "qty" in sales.columns else "total_qty"
     total_units_sold = int(sales[qty_col].sum()) if not sales.empty and qty_col in sales.columns else 0
-    avg_daily_units = round(float(sales[qty_col].mean()), 2) if not sales.empty and qty_col in sales.columns else 0
+    last_year = daily_demand(sales, 365)
+    sold_last_year = int(last_year.to_numpy().sum()) if not last_year.empty else 0
+    avg_daily_units = round(sold_last_year / 365, 2)
 
     total_purchased = 0
     if not purchases.empty:
@@ -473,13 +451,15 @@ def _build_operations_overview() -> pd.DataFrame:
     }, {
         "Metric": "Stockout Products", "Value": stockout_count,
     }, {
+        "Metric": "Low Stock Products (under 5 days left)", "Value": low_stock_count,
+    }, {
         "Metric": "Total Units Sold (all time)", "Value": total_units_sold,
     }, {
-        "Metric": "Avg Daily Sales Units", "Value": avg_daily_units,
+        "Metric": "Avg Daily Sales Units (last 12 months)", "Value": avg_daily_units,
     }, {
         "Metric": "Total Units Purchased", "Value": total_purchased,
     }, {
-        "Metric": "Inventory Turnover Ratio", "Value": round(total_units_sold / max(total_stock, 1), 2),
+        "Metric": "Inventory Turnover (times per year)", "Value": round(sold_last_year / max(total_stock, 1), 2),
     }]
     return pd.DataFrame(rows)
 

@@ -1,6 +1,5 @@
 import { useTranslation } from 'react-i18next';
 import { motion } from 'framer-motion';
-import { ConfidenceBadge } from './ConfidenceBadge';
 import { formatRelativeTime } from './formatRelativeTime';
 import type { InsightCategory } from '../data/types';
 
@@ -8,7 +7,6 @@ interface InsightCardProps {
   title: string;
   body: string;
   category: InsightCategory;
-  confidence: number;
   timestamp: string;
   source: string;
   actionable?: boolean;
@@ -31,7 +29,6 @@ export function InsightCard({
   title,
   body,
   category,
-  confidence,
   timestamp,
   source,
   actionable,
@@ -59,7 +56,6 @@ export function InsightCard({
             {title}
           </h4>
         </div>
-        <ConfidenceBadge value={confidence} />
       </div>
       <p className="text-xs text-slate-600 dark:text-slate-400 mb-3 line-clamp-3 leading-relaxed">
         {body}

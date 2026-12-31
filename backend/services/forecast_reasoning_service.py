@@ -68,22 +68,9 @@ class ForecastReasoningService:
 
         configure_langsmith()
 
-        # Build context from the forecasts
-        context_lines = []
-        for r in forecasts[:15]:  # limit to top 15 to fit context window nicely
-            context_lines.append(
-                f"Product ID: {r.get('product_id')}\n"
-                f"- Period: {r.get('period')}\n"
-                f"- Predicted Demand: {r.get('predicted_demand')} (Confidence: {r.get('confidence_level')})\n"
-                f"- Demand Trend: {r.get('demand_trend')}\n"
-                f"- Current Stock: {r.get('current_stock')} (Stock Risk Level: {r.get('stock_risk_level')})\n"
-                f"- Recommended Order Qty: {r.get('recommended_order_qty')}\n"
-                f"- Best Supplier: {r.get('best_supplier')} (Supplier Score: {r.get('supplier_score')})\n"
-                f"- Lead Time: {r.get('lead_time_days')} days (Delay Risk: {r.get('delay_risk')}, Avg Delay: {r.get('avg_delay')} days)\n"
-                f"- Profit Margin: {r.get('profit_margin')}\n"
-                f"- Revenue Forecast: {r.get('revenue_forecast')}"
-            )
-        context_str = "\n\n".join(context_lines)
+        from backend.llm.context_builder import describe_forecast
+
+        context_str = "\n\n".join(describe_forecast(r) for r in forecasts[:15])
 
         user_message = f"Please analyze these forecasting results:\n\n{context_str}"
         if question:

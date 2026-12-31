@@ -16,6 +16,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import {
+  Area,
   Line,
   XAxis,
   YAxis,
@@ -33,10 +34,11 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { Boxes, Download, Calendar, Package, Brain, Loader2, Sparkles } from 'lucide-react';
+import { AlertTriangle, Boxes, Download, Calendar, Package, Brain, Loader2, Sparkles } from 'lucide-react';
 
 import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/api';
+import { formatDate, formatMonth } from '@/lib/dateFormat';
 import { consumeSSE } from '@/lib/stream';
 import { useCurrency } from '@/contexts/CurrencyContext';
 import { formatCompactNumber } from '@/lib/currency';
@@ -67,8 +69,8 @@ interface ForecastReasoningResult {
 
 type Product = { product_id: string; product_name: string; category?: string };
 type ForecastPoint = { date: string; actual?: number | null; forecast: number | null; lower: number | null; upper: number | null };
-type MonthlyPrediction = { period: string; predicted_demand: number; confidence_level: number | null; demand_trend: string | null; revenue_forecast?: number | null };
-type ForecastResponse = { product_id: string; horizon_days: number; series: ForecastPoint[]; monthly_summary?: MonthlyPrediction[] | null };
+type MonthlyPrediction = { period: string; predicted_demand: number; confidence_level: number | null; demand_trend: string | null; revenue_forecast?: number | null; demand_low?: number | null; demand_high?: number | null };
+type ForecastResponse = { product_id: string; horizon_days: number; series: ForecastPoint[]; monthly_summary?: MonthlyPrediction[] | null; data_through?: string | null };
 
 const Forecasting = () => {
   const { t } = useTranslation();
@@ -109,7 +111,7 @@ const Forecasting = () => {
   // Load cached forecast analysis on product or horizon change
   useEffect(() => {
     if (!selectedProduct) return;
-    const cacheKey = `forecast-analysis-cache-${selectedProduct}-${horizon}`;
+    const cacheKey = `forecast-analysis-v2-${selectedProduct}-${horizon}`;
     const cached = localStorage.getItem(cacheKey);
     if (cached) {
       try {
@@ -147,10 +149,10 @@ const Forecasting = () => {
     consumeSSE<ForecastReasoningResult>('/forecast/reasoning/stream', {
       method: 'POST',
       body: JSON.stringify({
-        forecasts: monthlyData,
+        forecasts: monthlyData.map((month) => ({ product_id: selectedProduct, ...month })),
       }),
       callbacks: {
-        onStart: () => setStreamStatus('Starting forecast analysis...'),
+        onStart: () => setStreamStatus(t('forecasting:analysis.starting')),
         onStatus: (msg) => setStreamStatus(msg),
         onToken: (tok) => setStreamTokens((prev) => prev + tok),
         onResult: (res) => {
@@ -158,7 +160,7 @@ const Forecasting = () => {
           // Cache results immediately
           if (selectedProduct) {
             localStorage.setItem(
-              `forecast-analysis-cache-${selectedProduct}-${horizon}`,
+              `forecast-analysis-v2-${selectedProduct}-${horizon}`,
               JSON.stringify({ result: res, elapsedMs: null })
             );
           }
@@ -171,7 +173,7 @@ const Forecasting = () => {
 
           // Update cache with final elapsedMs
           if (selectedProduct) {
-            const cacheKey = `forecast-analysis-cache-${selectedProduct}-${horizon}`;
+            const cacheKey = `forecast-analysis-v2-${selectedProduct}-${horizon}`;
             const cached = localStorage.getItem(cacheKey);
             if (cached) {
               try {
@@ -184,10 +186,25 @@ const Forecasting = () => {
         },
       },
     });
-  }, [forecastQuery.data, selectedProduct, horizon]);
+  }, [forecastQuery.data, selectedProduct, horizon, t]);
 
   const chartData = useMemo(() => forecastQuery.data?.series ?? [], [forecastQuery.data]);
   const monthlyData = useMemo(() => forecastQuery.data?.monthly_summary ?? [], [forecastQuery.data]);
+  const plotData = useMemo(
+    () => chartData.map((point) => ({
+      ...point,
+      range: point.lower != null && point.upper != null ? [point.lower, point.upper] : null,
+    })),
+    [chartData],
+  );
+  const dataThrough = forecastQuery.data?.data_through;
+  const monthsPastData = useMemo(() => {
+    const first = monthlyData[0]?.period;
+    if (!first || !dataThrough) return 0;
+    const [year, month] = first.split('-').map(Number);
+    const [dataYear, dataMonth] = dataThrough.split('-').map(Number);
+    return (year - dataYear) * 12 + month - dataMonth;
+  }, [monthlyData, dataThrough]);
 
   const summary = useMemo(() => {
     if (!monthlyData.length) return null;
@@ -293,6 +310,15 @@ const Forecasting = () => {
             </div>
           )}
 
+          {monthsPastData > 2 && (
+            <div role="note" className="flex items-start gap-3 rounded-xl border border-warning/40 bg-warning/10 p-3 sm:p-4">
+              <AlertTriangle className="mt-0.5 h-4 w-4 flex-shrink-0 text-warning" aria-hidden="true" />
+              <p className="text-xs sm:text-sm text-foreground">
+                {t('forecasting:dataAge', { date: formatDate(dataThrough), count: monthsPastData })}
+              </p>
+            </div>
+          )}
+
           {/* Summary Cards */}
           {summary && (
             <motion.div
@@ -364,14 +390,15 @@ const Forecasting = () => {
                 </Button>
               </CardHeader>
               <CardContent>
-                <div className="h-60 sm:h-96">
+                <div className="h-60 sm:h-96" dir="ltr">
                   <ResponsiveContainer width="100%" height="100%">
-                    <ComposedChart data={chartData}>
+                    <ComposedChart data={plotData}>
                       <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
                       <XAxis
                         dataKey="date"
                         tick={{ fill: 'hsl(var(--muted-foreground))', fontSize: 10 }}
-                        tickFormatter={(value) => new Date(value).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+                        tickFormatter={(value) => formatDate(value)}
+                        minTickGap={24}
                         interval="preserveStartEnd"
                       />
                       <YAxis tick={{ fill: 'hsl(var(--muted-foreground))', fontSize: 10 }} width={40} />
@@ -384,6 +411,15 @@ const Forecasting = () => {
                         }}
                       />
                       <Legend wrapperStyle={{ fontSize: '12px' }} />
+                      <Area
+                        type="stepAfter"
+                        dataKey="range"
+                        stroke="none"
+                        fill="hsl(var(--primary))"
+                        fillOpacity={0.15}
+                        legendType="rect"
+                        name={t('forecasting:chart.range')}
+                      />
                       <Line
                         type="monotone"
                         dataKey="actual"
@@ -399,7 +435,7 @@ const Forecasting = () => {
                         stroke="hsl(var(--primary))"
                         strokeWidth={2}
                         strokeDasharray="5 5"
-                        dot={{ fill: 'hsl(var(--primary))', strokeWidth: 0, r: 3 }}
+                        dot={false}
                         name={t('forecasting:chart.forecast')}
                       />
                     </ComposedChart>
@@ -420,10 +456,10 @@ const Forecasting = () => {
                 <div>
                   <div className="flex items-center gap-2 mb-1">
                     <Brain className="w-4 h-4 text-primary" />
-                    <CardTitle className="text-base sm:text-lg">AI Forecast Analysis</CardTitle>
+                    <CardTitle className="text-base sm:text-lg">{t('forecasting:analysis.title')}</CardTitle>
                   </div>
                   <CardDescription className="text-xs sm:text-sm">
-                    Deep-dive LLM analysis of forecast trends, risks, and opportunities
+                    {t('forecasting:analysis.description')}
                   </CardDescription>
                 </div>
                 <Button
@@ -437,7 +473,7 @@ const Forecasting = () => {
                   ) : (
                     <Sparkles className="w-4 h-4" />
                   )}
-                  {isStreaming ? 'Analyzing...' : 'Generate AI Analysis'}
+                  {t(isStreaming ? 'forecasting:analysis.analyzing' : 'forecasting:analysis.generate')}
                 </Button>
               </CardHeader>
               <CardContent className="space-y-4">
@@ -469,7 +505,7 @@ const Forecasting = () => {
                 {/* Result sections */}
                 {streamResult?.summary && (
                   <div className="space-y-2">
-                    <h4 className="text-sm font-semibold text-foreground">Executive Summary</h4>
+                    <h4 className="text-sm font-semibold text-foreground">{t('forecasting:analysis.summary')}</h4>
                     <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
                       {streamResult.summary}
                     </p>
@@ -477,7 +513,7 @@ const Forecasting = () => {
                 )}
                 {streamResult?.risks && streamResult.risks.length > 0 && (
                   <div className="space-y-2">
-                    <h4 className="text-sm font-semibold text-foreground">Key Risks</h4>
+                    <h4 className="text-sm font-semibold text-foreground">{t('forecasting:analysis.risks')}</h4>
                     <ul className="space-y-1">
                       {streamResult.risks.map((risk, i) => (
                         <li key={i} className="flex items-start gap-2 text-xs sm:text-sm text-muted-foreground">
@@ -492,7 +528,7 @@ const Forecasting = () => {
                 )}
                 {streamResult?.recommendations && streamResult.recommendations.length > 0 && (
                   <div className="space-y-2">
-                    <h4 className="text-sm font-semibold text-foreground">Recommendations</h4>
+                    <h4 className="text-sm font-semibold text-foreground">{t('forecasting:analysis.recommendations')}</h4>
                     <ul className="space-y-1">
                       {streamResult.recommendations.map((rec, i) => (
                         <li key={i} className="flex items-start gap-2 text-xs sm:text-sm text-muted-foreground">
@@ -507,7 +543,7 @@ const Forecasting = () => {
                 )}
                 {streamResult?.revenue_opportunities && streamResult.revenue_opportunities.length > 0 && (
                   <div className="space-y-2">
-                    <h4 className="text-sm font-semibold text-foreground">Revenue Opportunities</h4>
+                    <h4 className="text-sm font-semibold text-foreground">{t('forecasting:analysis.opportunities')}</h4>
                     <ul className="space-y-1">
                       {streamResult.revenue_opportunities.map((opp, i) => (
                         <li key={i} className="flex items-start gap-2 text-xs sm:text-sm text-muted-foreground">
@@ -542,6 +578,7 @@ const Forecasting = () => {
                       <TableRow>
                         <TableHead className="text-xs sm:text-sm">{t('forecasting:table.period')}</TableHead>
                         <TableHead className="text-right text-xs sm:text-sm">{t('forecasting:table.forecast')}</TableHead>
+                        <TableHead className="text-right text-xs sm:text-sm">{t('forecasting:table.range')}</TableHead>
                         <TableHead className="text-right text-xs sm:text-sm">{t('forecasting:table.confidence')}</TableHead>
                         <TableHead className="text-right text-xs sm:text-sm">{t('forecasting:table.trend')}</TableHead>
                       </TableRow>
@@ -550,25 +587,29 @@ const Forecasting = () => {
                       {monthlyData.map((row, index) => (
                         <TableRow key={index}>
                           <TableCell className="font-medium text-xs sm:text-sm whitespace-nowrap">
-                            {new Date(row.period + '-01').toLocaleDateString('en-US', {
-                              year: 'numeric',
-                              month: 'short',
-                            })}
+                            {formatMonth(row.period)}
                           </TableCell>
                           <TableCell className="text-right font-medium text-primary text-xs sm:text-sm">
                             {row.predicted_demand.toLocaleString()}
+                          </TableCell>
+                          <TableCell className="text-right text-xs sm:text-sm whitespace-nowrap">
+                            <bdi>
+                              {row.demand_low == null || row.demand_high == null
+                                ? '—'
+                                : `${row.demand_low.toLocaleString()} – ${row.demand_high.toLocaleString()}`}
+                            </bdi>
                           </TableCell>
                           <TableCell className="text-right text-xs sm:text-sm">
                             {row.confidence_level === null ? '—' : `${row.confidence_level}%`}
                           </TableCell>
                           <TableCell className="text-right text-xs sm:text-sm capitalize">
-                            {row.demand_trend ?? '—'}
+                            {row.demand_trend ? t(`forecasting:trend.${row.demand_trend.toLowerCase()}`, row.demand_trend) : '—'}
                           </TableCell>
                         </TableRow>
                       ))}
                       {!monthlyData.length && (
                         <TableRow>
-                          <TableCell colSpan={4} className="text-center text-muted-foreground text-xs sm:text-sm py-8">
+                          <TableCell colSpan={5} className="text-center text-muted-foreground text-xs sm:text-sm py-8">
                             {t('forecasting:table.empty')}
                           </TableCell>
                         </TableRow>

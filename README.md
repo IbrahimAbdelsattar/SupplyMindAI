@@ -73,7 +73,7 @@
 
 **SupplyMind AI** is an **enterprise-grade SaaS platform** designed to revolutionize supply chain operations through cutting-edge AI. It combines:
 
-- 🤖 **Advanced ML Models** — XGBoost demand forecasting (R² = 0.9984, WAPE = 1.51%)
+- 🤖 **Advanced ML Models** — Demand forecasting that backtests XGBoost against simple averages and uses the winner (82.7% accuracy, WAPE = 17.3%)
 - 🔍 **Explainability Layer** — SHAP-powered feature attribution and business insights
 - 📦 **Inventory Intelligence** — EOQ, Safety Stock, Reorder Point automation
 - 🧠 **LLM-Powered Analytics** — OmniRoute multi-model gateway (`https://omniroute.wajehni-ai.space/v1`) with per-agent model, base URL, and API key environment configuration
@@ -108,7 +108,7 @@ Modern businesses face critical supply chain bottlenecks:
 
 | Challenge | Our Solution |
 |-----------|-------------|
-| Bad forecasts | XGBoost ensemble with R² = 0.9984 |
+| Bad forecasts | Backtested forecasts: 82.7% accurate, against 76.6% when repeating last month |
 | Overstock | EOQ + Safety Stock optimizer |
 | Stockouts | Predictive alert engine |
 | Black-box AI | SHAP explainability layer |
@@ -132,7 +132,7 @@ Multi-horizon (1/3/6 months)<br/>
 Probabilistic confidence intervals<br/>
 Seasonality & promotion-aware<br/>
 Product-level & store-level<br/>
-XGBoost with 99.84% accuracy<br/><br/>
+Backtested, 82.7% accuracy<br/><br/>
 </td>
 <td align="center" width="33%">
 <br/>
@@ -194,7 +194,7 @@ LLM-generated narratives<br/><br/>
 |:------:|:------:|-------------|
 | 📉 **Stock-out Risk** | **−31%** | Predictive alerts prevent inventory gaps |
 | 💰 **Inventory Cost** | **−22%** | Optimal reorder quantities reduce holding cost |
-| 🎯 **Forecast Accuracy** | **99.84%** | XGBoost model with R² = 0.9984, WAPE = 1.51% |
+| 🎯 **Forecast Accuracy** | **82.7%** | Monthly demand per product over the last 12 months, forecast up to 3 months ahead (repeating last month: 76.6%) |
 | 🚚 **On-time Delivery** | **98.7%** | Proactive planning ensures supply availability |
 | ⏱️ **Planning Time** | **−60%** | Automated recommendations vs manual analysis |
 | 📈 **Working Capital** | **+18%** | Freed capital from reduced excess inventory |
@@ -325,7 +325,7 @@ flowchart TD
 
     subgraph PROCESSING["⚙️ Processing Layer"]
         FEAT["🔧 Feature Engineering\nTime-series · Seasonality\nPromotion flags · Lag features"]
-        XGBOOST["🤖 XGBoost Model\nR² = 0.9984\nWAPE = 1.51%"]
+        XGBOOST["🤖 Forecast Model\nBacktest accuracy = 82.7%\nWAPE = 17.3%"]
         FORECAST["📈 Forecast Output\nPredictions · Confidence\nMonthly Summary"]
     end
 
@@ -376,7 +376,7 @@ flowchart TD
 graph LR
     A["📥 Raw Data\n8 CSV Sources\n~24K rows each"] --> B["🧹 Ingestion & Validation\nPandas + Pydantic\nSchema enforcement"]
     B --> C["⚙️ Feature Engineering\nTime-series features\nSeasonality encoding\nPromotion flags"]
-    C --> D["🏋️ XGBoost Training\nR² = 0.9984\nWAPE = 1.51%"]
+    C --> D["🏋️ Backtest and Training\naverages vs XGBoost\nWAPE = 17.3%"]
     D --> E["📊 Evaluation\nMAE · RMSE · MAPE\nCross-validation"]
     E --> F["📦 MLflow Registry\nVersioning & Staging\nModel artifacts"]
     F --> G["🚀 FastAPI Inference\nReal-time predictions\nConfidence bounds"]
@@ -439,7 +439,7 @@ flowchart TD
 | **Backend** | FastAPI + Python 3.10+ | REST API & business logic |
 | **Database** | PostgreSQL (prod) / SQLite (dev) | Persistent data store |
 | **Cache** | Redis | API response caching |
-| **ML Model** | XGBoost (trained .pkl) | Demand forecasting (R² = 0.9984) |
+| **ML Model** | Averages / XGBoost, chosen by backtest | Demand forecasting (82.7% accuracy) |
 | **AutoML** | Scikit-learn + SHAP | Feature selection & explainability |
 | **MLOps** | MLflow + LangSmith | Model registry & agent tracing |
 | **Vector DB** | ChromaDB | RAG knowledge base |
@@ -812,7 +812,7 @@ flowchart LR
 ```mermaid
 graph TD
     M1["👤 Rahma\nData Analyst"] --> Data["📊 Data Pipeline\nFeature Store\nDashboard Pages"]
-    M2["👤 Karim\nML Engineer"] --> Models["🤖 XGBoost Training\nR² = 0.9984\nModel Artifacts"]
+    M2["👤 Karim\nML Engineer"] --> Models["🤖 Model Training\nBacktesting\nModel Artifacts"]
     M3["👤 Kenzi\nLLM Engineer"] --> LLM["💡 AI Insights Page\nLLM Reasoning\nReport Generation"]
     M4["👤 Ali Ehab\nRAG Engineer"] --> RAG["📦 Inventory Page\nRAG System\nAlert Engine"]
     M5["👤 Ali S.\nMLOps Engineer"] --> MLOps["⚙️ MLOps Page\nDrift Detection\nRetraining Pipeline"]
@@ -1288,7 +1288,7 @@ gantt
 ### ✅ Completed
 
 - [x] FastAPI backend with 10 routers and 30+ endpoints
-- [x] XGBoost demand forecasting (R² = 0.9984)
+- [x] Demand forecasting with leak-free backtesting (82.7% accuracy)
 - [x] Self-hosted JWT authentication (login, refresh, logout)
 - [x] Admin user management (CRUD, password reset, role assignment)
 - [x] RBAC with 4 roles and 19 permissions

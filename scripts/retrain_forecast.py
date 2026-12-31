@@ -29,20 +29,19 @@ def retrain(n_months: int = 3) -> dict:
     """Run the full ML pipeline, generate forecasts, and persist to DB."""
     results = {}
 
-    # Step 1: Train model
+    # Step 1: Backtest and train
     LOGGER.info("Step 1: Training model...")
-    from ml_platform.models.demand_forecasting_pipeline import ForecastModel
+    from ml_platform.models.demand_forecasting_pipeline import FUTURE_OUT, ForecastModel
 
-    model = ForecastModel()
-    model.fit()
+    model = ForecastModel().fit()
     results["model_trained"] = True
-    LOGGER.info("Model trained (R²=%.4f)", getattr(model._model, "r2_", None) or getattr(model._model, "mae_", None))
+    results["method"] = model.method
+    results["accuracy_pct"] = model.metrics["accuracy_pct"]
 
     # Step 2: Generate future forecasts
     LOGGER.info("Step 2: Generating %d-month forecasts...", n_months)
-    future_df = model.predict_all(n_months=n_months)
-    future_csv = PROJECT_ROOT / "ml_platform" / "models" / "future_forecast.csv"
-    future_df.to_csv(future_csv, index=False)
+    future_csv = Path(FUTURE_OUT)
+    future_df = model.save_forecast(n_months=n_months)
     results["forecast_rows"] = len(future_df)
     results["forecast_products"] = future_df["product_id"].nunique()
     LOGGER.info("Forecast saved: %d rows, %d products", len(future_df), future_df["product_id"].nunique())

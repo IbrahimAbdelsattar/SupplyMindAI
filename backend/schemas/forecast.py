@@ -31,6 +31,9 @@ class MonthlyPrediction(BaseModel):
     confidence_level: Optional[float] = None
     demand_trend: Optional[str] = None
     revenue_forecast: Optional[float] = None
+    # Range that held 8 out of 10 backtested months; None when it was never measured.
+    demand_low: Optional[float] = None
+    demand_high: Optional[float] = None
 
 
 class ForecastPredictResponse(BaseModel):
@@ -38,3 +41,4 @@ class ForecastPredictResponse(BaseModel):
     horizon_days: int
     series: list[ForecastPoint]
     monthly_summary: Optional[list[MonthlyPrediction]] = None
+    data_through: Optional[str] = None  # last day with recorded sales for the product

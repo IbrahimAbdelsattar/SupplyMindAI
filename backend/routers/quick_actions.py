@@ -11,30 +11,24 @@ LOGGER = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/v1", tags=["quick-actions"])
 
+def _retrain() -> None:
+    from backend.services.model_training import TrainingInProgress, retrain_and_activate
+
+    try:
+        retrain_and_activate()
+    except TrainingInProgress as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except Exception as exc:
+        LOGGER.error("Model training failed: %s", exc, exc_info=True)
+        raise HTTPException(status_code=500, detail="Model training failed") from exc
+
+
 @router.post("/forecast/run")
 def run_forecast(user: dict = Depends(require_permission(Permission.MANAGE_MLOPS))):
-    """Run demand forecast pipeline (trains the model and generates forecast)."""
-    try:
-        from ml_platform.models.demand_forecasting_pipeline import ForecastModel
-        LOGGER.info("Starting demand forecasting pipeline run via Quick Action...")
-        model = ForecastModel()
-        model.fit()
+    """Retrain the demand model and regenerate the forecast for every product."""
+    _retrain()
+    return {"status": "success", "message": "Forecasting model pipeline run successfully."}
 
-        # Update the DemandForecastService wrapper (not replace it)
-        import backend.globals as bg
-        if bg.ML_MODEL is not None and hasattr(bg.ML_MODEL, "_forecast_model"):
-            bg.ML_MODEL._forecast_model = model
-            LOGGER.info("Updated DemandForecastService._forecast_model with retrained model.")
-        else:
-            from backend.bootstrap import init_ml_model
-            bg.ML_MODEL = init_ml_model(bg.STORE)
-            LOGGER.info("Re-initialized DemandForecastService with retrained model.")
-
-        LOGGER.info("Demand forecasting pipeline run completed successfully.")
-        return {"status": "success", "message": "Forecasting model pipeline run successfully."}
-    except Exception as exc:
-        LOGGER.error(f"Forecast run failed: {exc}", exc_info=True)
-        raise HTTPException(status_code=500, detail=str(exc))
 
 @router.post("/inventory/snapshot")
 def inventory_snapshot(user: dict = Depends(require_permission(Permission.MANAGE_INVENTORY))):
@@ -95,28 +89,9 @@ def generate_reports(user: dict = Depends(require_permission(Permission.GENERATE
 @router.post("/mlops/train")
 def train_model_endpoint(user: dict = Depends(require_permission(Permission.MANAGE_MLOPS))):
     """Retrain the demand forecasting model."""
-    try:
-        from ml_platform.models.demand_forecasting_pipeline import ForecastModel
-        LOGGER.info("Retraining XGBoost model via MLOps Quick Action...")
-        model = ForecastModel()
-        model.fit()
+    _retrain()
+    return {"status": "success", "message": "Model retrained successfully."}
 
-        # Update the DemandForecastService wrapper (not replace it)
-        import backend.globals as bg
-        if bg.ML_MODEL is not None and hasattr(bg.ML_MODEL, "_forecast_model"):
-            bg.ML_MODEL._forecast_model = model
-            LOGGER.info("Updated DemandForecastService._forecast_model with retrained model.")
-        else:
-            # Fallback: re-init the full service
-            from backend.bootstrap import init_ml_model
-            bg.ML_MODEL = init_ml_model(bg.STORE)
-            LOGGER.info("Re-initialized DemandForecastService with retrained model.")
-
-        LOGGER.info("Model retraining completed successfully.")
-        return {"status": "success", "message": "Model retrained successfully."}
-    except Exception as exc:
-        LOGGER.error(f"Model retraining failed: {exc}", exc_info=True)
-        raise HTTPException(status_code=500, detail=str(exc))
 
 @router.post("/data/sync")
 def sync_data(user: dict = Depends(require_permission(Permission.MANAGE_DATA))):

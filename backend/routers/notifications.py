@@ -8,9 +8,9 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-import pandas as pd
 from fastapi import APIRouter, Depends, HTTPException
 
+from backend.analytics import stock_positions
 from backend.dependencies import _get_current_user
 from backend.globals import PROJECT_ROOT, STORE
 from backend.knowledge.auth import AuthUser
@@ -97,25 +97,10 @@ def _generate_notifications_locked() -> list[NotificationItem]:
     now = datetime.now(timezone.utc)
 
     new_notifications: list[NotificationItem] = []
-    for _, r in prods.iterrows():
-        pid = str(r["product_id"])
-        pname = str(r.get("product_name", pid))
-        cat = str(r.get("category", ""))
+    for position in stock_positions(prods, inv, sales):
+        pid, pname, cat = position.product_id, position.product_name, position.category
 
-        latest = inv[inv["product_id"] == pid]
-        stock = 0
-        if not latest.empty:
-            try:
-                stock = int(latest.sort_values("date").iloc[-1]["stock"])
-            except (ValueError, TypeError):
-                stock = 0
-
-        sales_sub = sales[sales["product_id"] == pid]
-        qty_col = "qty" if "qty" in sales_sub.columns else "total_qty"
-        demand = float(sales_sub[qty_col].tail(30).mean()) if not sales_sub.empty else 0.0
-        demand = demand if not pd.isna(demand) else 0.0
-
-        if stock <= 0:
+        if position.status == "out":
             key = f"stockout:{pid}"
             if key not in existing_keys:
                 new_notifications.append(NotificationItem(
@@ -127,8 +112,8 @@ def _generate_notifications_locked() -> list[NotificationItem]:
                     product_id=pid,
                     created_at=now,
                 ))
-        elif demand > 0 and stock / demand < 5:
-            coverage = stock / demand
+        elif position.status == "low":
+            coverage = position.coverage_days
             key = f"low_stock:{pid}"
             if key not in existing_keys:
                 new_notifications.append(NotificationItem(

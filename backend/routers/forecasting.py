@@ -6,6 +6,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 
+from backend.analytics import daily_demand
 from backend.dependencies import _get_current_user, require_permission
 from backend.auth.rbac import Permission
 from backend.globals import STORE
@@ -25,9 +26,13 @@ def predict_forecast(payload: ForecastPredictRequest, user: dict = Depends(requi
 
         sales = STORE.sales_daily()
         qty_col = "qty" if "qty" in sales.columns else "total_qty"
-        history = sales.loc[sales["product_id"] == payload.product_id, ["date", qty_col]].copy()
+        history = sales.loc[sales["product_id"] == payload.product_id, ["date", "product_id", qty_col]].copy()
         history[qty_col] = pd.to_numeric(history[qty_col], errors="coerce")
-        daily_sales = history.groupby("date")[qty_col].sum(min_count=1).dropna().sort_index().tail(30)
+        # The last 30 calendar days of data; days without a sale count as zero, as they do
+        # in the monthly totals the forecast is compared with.
+        end = None if sales.empty else pd.to_datetime(sales["date"]).max().normalize()
+        recent = daily_demand(history, 30, end)
+        daily_sales = recent.sum(axis=1) if not recent.empty else pd.Series(dtype=float)
         historical_points = [
             ForecastPoint(date=day.strftime("%Y-%m-%d"), actual=float(quantity))
             for day, quantity in daily_sales.items()
@@ -40,9 +45,17 @@ def predict_forecast(payload: ForecastPredictRequest, user: dict = Depends(requi
             days = min(period.days_in_month, payload.horizon_days - len(forecast_points))
             if days <= 0:
                 break
-            daily_average = prediction.predicted_demand / period.days_in_month
+
+            def per_day(monthly: float | None, length: int = period.days_in_month) -> float | None:
+                return None if monthly is None else round(monthly / length, 2)
+
             forecast_points.extend(
-                ForecastPoint(date=day.strftime("%Y-%m-%d"), forecast=round(daily_average, 2))
+                ForecastPoint(
+                    date=day.strftime("%Y-%m-%d"),
+                    forecast=per_day(prediction.predicted_demand),
+                    lower=per_day(prediction.demand_low),
+                    upper=per_day(prediction.demand_high),
+                )
                 for day in pd.date_range(period.start_time, periods=days)
             )
 
@@ -50,7 +63,8 @@ def predict_forecast(payload: ForecastPredictRequest, user: dict = Depends(requi
             product_id=payload.product_id,
             horizon_days=payload.horizon_days,
             series=historical_points + forecast_points,
-            monthly_summary=monthly_summary
+            monthly_summary=monthly_summary,
+            data_through=None if end is None else end.strftime("%Y-%m-%d"),
         )
     except ForecastUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
@@ -62,12 +76,13 @@ def predict_forecast(payload: ForecastPredictRequest, user: dict = Depends(requi
 
 @router.post("/insights")
 def forecast_insights(payload: dict, user: dict = Depends(require_permission(Permission.GENERATE_INSIGHTS))):
+    product_id = payload.get("product_id")
+    if not product_id:
+        raise HTTPException(status_code=400, detail="product_id is required")
     try:
-        product_id = payload.get("product_id")
-        forecast_data = payload.get("forecast_data")
         from backend.services.insight_service import generate_insights
 
-        result = generate_insights(product_id=product_id, forecast_data=forecast_data)
+        result = generate_insights(product_id)
         return {"insights": result}
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc))

@@ -33,6 +33,7 @@ def monthly_predictions(product_id: str, months: int) -> list[MonthlyPrediction]
         confidence = row.get("confidence_level")
         trend = row.get("demand_trend")
         revenue = row.get("revenue_forecast")
+        low, high = row.get("demand_low"), row.get("demand_high")
         predictions.append(
             MonthlyPrediction(
                 period=str(period),
@@ -40,6 +41,8 @@ def monthly_predictions(product_id: str, months: int) -> list[MonthlyPrediction]
                 confidence_level=None if pd.isna(confidence) else float(confidence),
                 demand_trend=None if pd.isna(trend) else str(trend),
                 revenue_forecast=None if pd.isna(revenue) else float(revenue),
+                demand_low=None if pd.isna(low) else float(low),
+                demand_high=None if pd.isna(high) else float(high),
             )
         )
     return predictions

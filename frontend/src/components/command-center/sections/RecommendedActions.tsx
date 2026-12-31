@@ -1,7 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { motion } from 'framer-motion';
 import type { Recommendation } from '../data/types';
-import { ConfidenceBadge } from '../shared/ConfidenceBadge';
 import { ActionButton } from '../shared/ActionButton';
 import { SectionHeader } from '../shared/SectionHeader';
 
@@ -67,7 +66,6 @@ export function RecommendedActions({ recommendations, onAction }: RecommendedAct
                   <bdi>{rec.title}</bdi>
                 </h4>
               </div>
-              <ConfidenceBadge value={rec.confidence} />
             </div>
 
             <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed mb-2">

@@ -2,7 +2,7 @@
   "title": "لوحة القيادة",
   "subtitle": "التوقعات الآنية للطلب ورؤى المخزون",
   "kpi": {
-    "totalDemand": "إجمالي الطلب المتوقع",
+    "totalDemand": "الوحدات المباعة",
     "unitsSuffix": " وحدة",
     "vsLastPeriod": "مقارنة بالفترة السابقة",
     "inventoryCost": "تكلفة المخزون",
