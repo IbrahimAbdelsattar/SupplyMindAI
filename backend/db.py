@@ -35,7 +35,11 @@ ENVIRONMENT = os.getenv("ENVIRONMENT", "development").lower()
 # When ENVIRONMENT=development (or DB_USE_SQLITE=true), skip the remote
 # Postgres probe entirely and use a local SQLite file. This makes backend
 # startup instant instead of waiting 3-10s for a DNS/connection timeout.
-_SQLITE_PATH = PROJECT_ROOT / "backend" / "data" / "supplymind_dev.db"
+_SQLITE_PATH = (
+    Path("/tmp/supplymind_dev.db")
+    if os.getenv("VERCEL")
+    else PROJECT_ROOT / "backend" / "data" / "supplymind_dev.db"
+)
 _USE_SQLITE = ENVIRONMENT == "development" or os.getenv("DB_USE_SQLITE", "").lower() in {"1", "true", "yes", "on"}
 
 using_postgres_fallback = False
