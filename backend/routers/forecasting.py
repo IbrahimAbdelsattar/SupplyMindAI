@@ -61,7 +61,7 @@ def predict_forecast(payload: ForecastPredictRequest, user: dict = Depends(requi
 
 
 @router.post("/insights")
-def forecast_insights(payload: dict, user: dict = Depends(_get_current_user)):
+def forecast_insights(payload: dict, user: dict = Depends(require_permission(Permission.GENERATE_INSIGHTS))):
     try:
         product_id = payload.get("product_id")
         forecast_data = payload.get("forecast_data")
@@ -76,7 +76,7 @@ def forecast_insights(payload: dict, user: dict = Depends(_get_current_user)):
 @router.post("/insights/stream")
 async def forecast_insights_stream(
     payload: dict,
-    user: dict = Depends(_get_current_user),
+    user: dict = Depends(require_permission(Permission.GENERATE_INSIGHTS)),
 ):
     """Stream forecast-based AI insights as SSE events."""
     from backend.services.streaming import stream_insights

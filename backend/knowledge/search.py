@@ -50,10 +50,12 @@ def semantic_search(
             )
             if source_type:
                 statement = statement.where(KnowledgeDocument.source_type == source_type)
+            # Without a user, only shared documents are visible. Private ones must
+            # never leak because a caller forgot to say who is asking.
+            visible = KnowledgeDocument.user_id.is_(None)
             if user_id:
-                statement = statement.where(
-                    or_(KnowledgeDocument.user_id == user_id, KnowledgeDocument.user_id.is_(None))
-                )
+                visible = or_(KnowledgeDocument.user_id == user_id, visible)
+            statement = statement.where(visible)
             if product_id:
                 statement = statement.where(
                     or_(
@@ -104,8 +106,10 @@ def search_memory(
             statement = select(AgentMemory).where(AgentMemory.embedding.is_not(None))
             if agent_type:
                 statement = statement.where(AgentMemory.agent_type == agent_type)
+            visible = AgentMemory.user_id.is_(None)
             if user_id:
-                statement = statement.where(or_(AgentMemory.user_id == user_id, AgentMemory.user_id.is_(None)))
+                visible = or_(AgentMemory.user_id == user_id, visible)
+            statement = statement.where(visible)
             memories = list(db.scalars(statement))
 
         results = []

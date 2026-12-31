@@ -88,6 +88,7 @@ export const AIChatbot = () => {
     // Create a placeholder streaming message
     const streamingId = Date.now() + 1;
     let streamStarted = false;
+    let errorShown = false;
 
     await consumeSSE('/copilot/chat/stream', {
       method: 'POST',
@@ -136,6 +137,7 @@ export const AIChatbot = () => {
           }
         },
         onError: (msg) => {
+          errorShown = true;
           setIsThinking(false);
           setIsStreaming(false);
           if (!streamStarted) {
@@ -169,7 +171,7 @@ export const AIChatbot = () => {
             )
           );
           // If no tokens arrived at all, show fallback
-          if (!streamStarted) {
+          if (!streamStarted && !errorShown) {
             setMessages((prev) => [
               ...prev,
               {
@@ -189,7 +191,7 @@ export const AIChatbot = () => {
     setInput(question);
   };
 
-  if (!user || userRole === 'viewer') return null;
+  if (!user || user.mustChangePassword || userRole === 'viewer') return null;
 
   const isBusy = isThinking || isStreaming;
 

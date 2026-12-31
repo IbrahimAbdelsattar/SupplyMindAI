@@ -115,6 +115,7 @@ def material_client(monkeypatch, request):
                 name=role,
                 email=f"{role}@supplymind.tech",
                 role=role,
+                must_change_password=False,
                 created_at=datetime.now(timezone.utc),
             )
             connection.add(user)

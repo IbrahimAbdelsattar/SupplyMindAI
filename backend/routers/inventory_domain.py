@@ -383,7 +383,7 @@ def inventory_historical_download(product_id: Optional[str] = Query(None), user:
 # --- Inventory RAG (lives under /api/v1/inventory space) ---
 
 @router.post("/rag-query")
-def inventory_rag_query(payload: dict, user: dict = Depends(_get_current_user)):
+def inventory_rag_query(payload: dict, user: dict = Depends(require_permission(Permission.USE_COPILOT))):
     try:
         question = payload.get("question", "")
         from backend.knowledge.rag import rag_query
@@ -391,6 +391,7 @@ def inventory_rag_query(payload: dict, user: dict = Depends(_get_current_user)):
             question=question,
             product_id=payload.get("product_id"),
             source_type=payload.get("source_type", "inventory"),
+            user_id=user.id,
             operational_context=payload.get("include_operational_context", True)
         )
     except Exception as exc:

@@ -8,6 +8,8 @@
  * - Automatic retry on network errors and 5xx responses (up to 2 retries)
  * - Heartbeat timeout: detects stalled streams (no data for 30s)
  * - AbortController timeout per attempt (default 120s)
+ * - Honours a caller-supplied AbortSignal
+ * - Refreshes an expired session on 401 and retries once
  * - Exponential backoff between retries (1s, 2s)
  *
  * Usage:
@@ -22,7 +24,7 @@
  */
 
 import { getApiBaseUrl } from './api';
-import { getAuthToken } from './auth';
+import { authorizedFetch } from './auth';
 
 export interface SSECallbacks<T = Record<string, unknown>> {
   /** Called when the stream starts (before first event). */
@@ -33,7 +35,7 @@ export interface SSECallbacks<T = Record<string, unknown>> {
   onToken?: (text: string) => void;
   /** Called once when the final 'result' event arrives with parsed JSON. */
   onResult?: (data: T) => void;
-  /** Called for 'error' events. */
+  /** Called once if the stream fails, whether by an 'error' event, HTTP status, network or stall. */
   onError?: (message: string) => void;
   /** Called once when the 'done' event arrives (always fires, even on error). */
   onDone?: (meta?: { elapsed_ms?: number }) => void;
@@ -80,20 +82,31 @@ async function attemptSSE<T>(
   timeoutMs: number,
   heartbeatMs: number,
   callbacks: SSECallbacks<T> | undefined,
+  signal: AbortSignal | null | undefined,
 ): Promise<{ result?: T; error?: string; elapsed_ms?: number; httpStatus?: number; retryable?: boolean }> {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  const timeout = setTimeout(
+    () => controller.abort(new Error(`Timed out after ${timeoutMs / 1000}s`)),
+    timeoutMs,
+  );
+  const forwardAbort = () => controller.abort(signal?.reason);
+  if (signal?.aborted) forwardAbort();
+  signal?.addEventListener('abort', forwardAbort);
+  const cleanup = () => {
+    clearTimeout(timeout);
+    signal?.removeEventListener('abort', forwardAbort);
+  };
 
   let response: Response;
   try {
-    response = await fetch(url, {
+    response = await authorizedFetch(url, {
       method: 'POST',
       headers,
       body,
       signal: controller.signal,
     });
   } catch (err) {
-    clearTimeout(timeout);
+    cleanup();
     const retryable = isRetryableError(err);
     return {
       error: `Network error: ${err instanceof Error ? err.message : String(err)}`,
@@ -102,7 +115,7 @@ async function attemptSSE<T>(
   }
 
   if (!response.ok) {
-    clearTimeout(timeout);
+    cleanup();
     const errBody = await response.text().catch(() => '');
     const retryable = RETRYABLE_HTTP_CODES.has(response.status);
     return {
@@ -114,7 +127,7 @@ async function attemptSSE<T>(
 
   const reader = response.body?.getReader();
   if (!reader) {
-    clearTimeout(timeout);
+    cleanup();
     return { error: 'Response body is not readable', retryable: false };
   }
 
@@ -190,7 +203,6 @@ async function attemptSSE<T>(
               break;
             case 'error':
               finalError = (parsed.message as string) ?? 'Unknown error';
-              callbacks?.onError?.(finalError);
               break;
             case 'done':
               elapsedMs = (parsed.elapsed_ms as number) ?? undefined;
@@ -200,13 +212,15 @@ async function attemptSSE<T>(
       }
     })();
 
+    readLoop.catch(() => {}); // if the stall wins, cancelling the reader settles this later
     await Promise.race([readLoop, stallPromise]);
   } catch (err) {
     finalError = err instanceof Error ? err.message : String(err);
-    callbacks?.onError?.(finalError);
+    // Stop the download; releasing the lock alone leaves the connection open.
+    await reader.cancel().catch(() => {});
   } finally {
     if (heartbeatTimer) clearTimeout(heartbeatTimer);
-    clearTimeout(timeout);
+    cleanup();
     reader.releaseLock();
   }
 
@@ -234,20 +248,12 @@ export async function consumeSSE<T = Record<string, unknown>>(
     retries = 2,
     timeoutMs = 120_000,
     heartbeatMs = 30_000,
+    signal,
     ...fetchOptions
   } = options;
   const { onStart, onDone } = callbacks ?? {};
 
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    ...(fetchOptions.headers as Record<string, string> | undefined),
-  };
-
-  // Attach JWT token if available
-  const token = await getAuthToken();
-  if (token) {
-    headers['Authorization'] = `Bearer ${token}`;
-  }
+  const headers = { 'Content-Type': 'application/json' };
 
   const url = `${getApiBaseUrl()}${endpoint}`;
   const body = fetchOptions.body as string | undefined;
@@ -264,7 +270,7 @@ export async function consumeSSE<T = Record<string, unknown>>(
       callbacks?.onStatus?.('Reconnecting...');
     }
 
-    const result = await attemptSSE<T>(url, headers, body, timeoutMs, heartbeatMs, callbacks);
+    const result = await attemptSSE<T>(url, headers, body, timeoutMs, heartbeatMs, callbacks, signal);
 
     // Success — no error or non-retryable error
     if (!result.error) {
@@ -279,11 +285,13 @@ export async function consumeSSE<T = Record<string, unknown>>(
     lastError = result.error;
 
     // Non-retryable (4xx, stalled with partial data, etc.) — bail immediately
-    if (!result.retryable) {
+    if (!result.retryable || signal?.aborted) {
       break;
     }
   }
 
+  // An abort is the caller's own doing, not a failure to report back to them.
+  if (!signal?.aborted) callbacks?.onError?.(lastError);
   onDone?.();
   return { ok: false, error: lastError };
 }

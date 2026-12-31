@@ -148,7 +148,14 @@ async def lifespan(app: FastAPI):
     load_environment()
 
     # Required Environment Variables Validation
-    required_vars = ["DATABASE_URL", "REDIS_URL"]
+    # The API itself never talks to Redis (only the Celery worker does), and
+    # DATABASE_URL is not needed when SQLite is chosen explicitly. Requiring them
+    # would push such deployments into ENVIRONMENT=development, which switches off
+    # rate limiting, output guardrails and HSTS.
+    use_sqlite = os.getenv("DB_USE_SQLITE", "").lower() in {"1", "true", "yes", "on"}
+    if not os.getenv("REDIS_URL"):
+        logger.warning("REDIS_URL not set — background worker tasks are unavailable")
+    required_vars = [] if use_sqlite else ["DATABASE_URL"]
     missing_vars = [var for var in required_vars if not os.getenv(var)]
     if missing_vars:
         logger.error("❌ CRITICAL: Missing required environment variables: %s", missing_vars)
@@ -286,16 +293,6 @@ app = FastAPI(
     openapi_url="/openapi.json" if ENVIRONMENT != "production" else None,
 )
 
-# Add CORS middleware
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=ALLOWED_ORIGINS,
-    allow_credentials=True,
-    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["*"],
-)
-app.add_middleware(TrustedHostMiddleware, allowed_hosts=ALLOWED_HOSTS)
-
 # -----------------------------------------------------------------------------
 # Guardrails Middleware + shared monitor
 # -----------------------------------------------------------------------------
@@ -379,15 +376,18 @@ from fastapi.exceptions import RequestValidationError
 
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(request: Request, exc: RequestValidationError):
+    # Pydantic echoes the submitted value in "input" (and "ctx"), which for the
+    # auth routes means passwords. Keep those out of both logs and responses.
+    errors = [{key: err[key] for key in ("type", "loc", "msg") if key in err} for err in exc.errors()]
     logger.warning(
         "🚫 SUCCESS_FAIL_AUDIT | VALIDATION FAILURE | Request: %s %s | Errors: %s",
         request.method,
         request.url.path,
-        json.dumps(exc.errors())
+        json.dumps(errors)
     )
     return JSONResponse(
         status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-        content={"detail": exc.errors(), "body": exc.body}
+        content={"detail": errors}
     )
 
 @app.exception_handler(HTTPException)
@@ -485,6 +485,18 @@ async def log_requests(request: Request, call_next):
         )
         raise exc
 
+
+# Starlette runs the most recently added middleware first. These two go last so
+# that host checks happen before any work, and CORS headers are present even on
+# 400/429 responses produced by the middleware above.
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=ALLOWED_HOSTS)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=ALLOWED_ORIGINS,
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["*"],
+)
 
 
 @app.get("/api/v1/health")

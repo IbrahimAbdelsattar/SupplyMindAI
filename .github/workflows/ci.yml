@@ -114,7 +114,7 @@ jobs:
           PYTHONPATH: ${{ github.workspace }}
           DATABASE_URL: postgresql://test_user:test_password@localhost:5432/test_db
           ENVIRONMENT: test
-          JWT_SECRET: test-secret-that-is-long-enough-for-auth-tests
+          JWT_SECRET_KEY: test-secret-that-is-long-enough-for-auth-tests
           AUTHORIZED_EMAILS: ""
 
       - name: Upload coverage to Codecov
@@ -274,6 +274,11 @@ jobs:
     needs: [build-frontend, build-backend]
     if: github.event_name == 'pull_request'
     timeout-minutes: 10
+    env:
+      # Throwaway values for the ephemeral stack; compose has no defaults for these.
+      POSTGRES_PASSWORD: ci-only-postgres
+      REDIS_PASSWORD: ci-only-redis
+      JWT_SECRET_KEY: ci-only-${{ github.run_id }}-not-used-in-any-deployment
 
     steps:
       - uses: actions/checkout@v4

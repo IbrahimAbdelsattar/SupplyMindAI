@@ -7,6 +7,7 @@ import { ragQuery } from '@/lib/knowledgeApi';
 import { FormattedMessage } from './FormattedMessage';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
+import { useAuthContext } from '@/contexts/AuthContext';
 
 type Props = {
   title?: string;
@@ -24,6 +25,7 @@ export function AISummaryCard({
   className,
 }: Props) {
   const { t, i18n } = useTranslation();
+  const { userRole } = useAuthContext();
   
   const [summary, setSummary] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -96,6 +98,9 @@ export function AISummaryCard({
         timeStyle: 'short',
       })
     : '';
+
+  // Generating a summary needs the use_copilot permission, which viewers lack.
+  if (userRole === 'viewer') return null;
 
   return (
     <div className={cn("neu-panel rounded-3xl p-6", className)}>

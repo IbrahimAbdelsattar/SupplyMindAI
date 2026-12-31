@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import logging
 from fastapi import APIRouter, Depends, HTTPException
-from backend.dependencies import _get_current_user
+from backend.auth.rbac import Permission
+from backend.dependencies import require_permission
 from backend.globals import STORE, load_ml_model
 from backend.routers.system import _generate_all_reports
 
@@ -11,7 +12,7 @@ LOGGER = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1", tags=["quick-actions"])
 
 @router.post("/forecast/run")
-def run_forecast(user: dict = Depends(_get_current_user)):
+def run_forecast(user: dict = Depends(require_permission(Permission.MANAGE_MLOPS))):
     """Run demand forecast pipeline (trains the model and generates forecast)."""
     try:
         from ml_platform.models.demand_forecasting_pipeline import ForecastModel
@@ -36,7 +37,7 @@ def run_forecast(user: dict = Depends(_get_current_user)):
         raise HTTPException(status_code=500, detail=str(exc))
 
 @router.post("/inventory/snapshot")
-def inventory_snapshot(user: dict = Depends(_get_current_user)):
+def inventory_snapshot(user: dict = Depends(require_permission(Permission.MANAGE_INVENTORY))):
     """Refresh real-time inventory positions by clearing cache and rebuild knowledge documents."""
     try:
         LOGGER.info("Refreshing inventory snapshot...")
@@ -78,7 +79,7 @@ def inventory_snapshot(user: dict = Depends(_get_current_user)):
         raise HTTPException(status_code=500, detail=str(exc))
 
 @router.post("/reports/generate")
-def generate_reports(user: dict = Depends(_get_current_user)):
+def generate_reports(user: dict = Depends(require_permission(Permission.GENERATE_REPORTS))):
     """Generate all standard CSV reports."""
     try:
         LOGGER.info("Generating standard CSV reports via Quick Action...")
@@ -92,7 +93,7 @@ def generate_reports(user: dict = Depends(_get_current_user)):
         raise HTTPException(status_code=500, detail=str(exc))
 
 @router.post("/mlops/train")
-def train_model_endpoint(user: dict = Depends(_get_current_user)):
+def train_model_endpoint(user: dict = Depends(require_permission(Permission.MANAGE_MLOPS))):
     """Retrain the demand forecasting model."""
     try:
         from ml_platform.models.demand_forecasting_pipeline import ForecastModel
@@ -118,7 +119,7 @@ def train_model_endpoint(user: dict = Depends(_get_current_user)):
         raise HTTPException(status_code=500, detail=str(exc))
 
 @router.post("/data/sync")
-def sync_data(user: dict = Depends(_get_current_user)):
+def sync_data(user: dict = Depends(require_permission(Permission.MANAGE_DATA))):
     """Sync and reload data from CSV files and refresh all data caches."""
     try:
         LOGGER.info("Syncing data and clearing caches...")

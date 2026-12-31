@@ -27,13 +27,20 @@ const PurchaseOrders = lazy(() => import("./pages/PurchaseOrders"));
 const Settings = lazy(() => import("./pages/Settings"));
 const NotFound = lazy(() => import("./pages/NotFound"));
 const Login = lazy(() => import("./pages/Login"));
+const ChangePassword = lazy(() => import("./pages/ChangePassword"));
 const Unauthorized = lazy(() => import("./pages/Unauthorized"));
 const AdminUsers = lazy(() => import("./pages/AdminUsers"));
 
 import { ProtectedRoute } from './components/ProtectedRoute';
 import { AIChatbot } from '@/components/chatbot/AIChatbot';
+import { onAuthEvent } from '@/lib/auth';
 
 const queryClient = new QueryClient();
+
+// Cached responses belong to the user who fetched them.
+onAuthEvent((event) => {
+  if (event === 'session-cleared') queryClient.clear();
+});
 
 const SuspenseWrapper = ({ children }: { children: React.ReactNode }) => (
   <Suspense fallback={<LoadingSpinner />}>
@@ -47,6 +54,7 @@ const AppRoutes = () => (
       <Route path="/" element={<Index />} />
       <Route path="/login" element={<Login />} />
       <Route path="/unauthorized" element={<Unauthorized />} />
+      <Route path="/change-password" element={<ProtectedRoute allowPendingPassword><ChangePassword /></ProtectedRoute>} />
 
       {/* Protected routes — any authenticated @supplymind.tech user */}
       <Route path="/dashboard" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />

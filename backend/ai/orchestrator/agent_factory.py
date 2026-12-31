@@ -124,7 +124,7 @@ class BaseAgent:
                     matching_tool = next((t for t in self.tools if t.name == tool_name), None)
                     if matching_tool:
                         try:
-                            tool_result = matching_tool.invoke(tool_args)
+                            tool_result = matching_tool.invoke(tool_args, config={"configurable": {"user_id": user_id}})
                         except Exception as tool_err:
                             tool_result = f"Tool execution failed: {tool_err}"
                     else:
@@ -203,7 +203,7 @@ class BaseAgent:
                         matching_tool = next((t for t in self.tools if t.name == tool_name), None)
                         if matching_tool:
                             try:
-                                tool_result = matching_tool.invoke(tool_args)
+                                tool_result = matching_tool.invoke(tool_args, config={"configurable": {"user_id": user_id}})
                             except Exception as tool_err:
                                 tool_result = f"Tool execution failed: {tool_err}"
                         else:

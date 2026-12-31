@@ -28,6 +28,19 @@ if not JWT_SECRET_KEY:
         )
         JWT_SECRET_KEY = "dev-only-insecure-secret-key-12345"
 
+# Values that have been committed to this repository. Anyone can read them, so
+# anyone could forge an admin token against a deployment that uses one.
+_PUBLISHED_SECRETS = frozenset({
+    "supplymind-production-jwt-secret-key-32chars",
+    "dev-only-insecure-secret-key-12345",
+    "change-me-to-a-random-secret",
+})
+if ENVIRONMENT != "development" and JWT_SECRET_KEY in _PUBLISHED_SECRETS:
+    raise RuntimeError(
+        "JWT_SECRET_KEY is set to a value published in the source repository. "
+        "Generate a new one, e.g. `openssl rand -hex 64`."
+    )
+
 ACCESS_TOKEN_EXPIRE_MINUTES = 15
 REFRESH_TOKEN_EXPIRE_DAYS = 7
 

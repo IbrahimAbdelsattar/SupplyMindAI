@@ -56,7 +56,7 @@ def reindex_collection(
 
         convs = (
             db.query(Conversation)
-            .filter(Conversation.session_id.isnot(None))
+            .filter(Conversation.user_id == tenant_id, Conversation.session_id.isnot(None))
             .order_by(Conversation.session_id, Conversation.created_at)
             .all()
         )
@@ -65,7 +65,10 @@ def reindex_collection(
             sessions.setdefault(c.session_id, []).append(f"{c.role}: {c.content}")
 
         from backend.db import KnowledgeDocument
-        db.query(KnowledgeDocument).filter(KnowledgeDocument.user_id == tenant_id).delete()
+        db.query(KnowledgeDocument).filter(
+            KnowledgeDocument.user_id == tenant_id,
+            KnowledgeDocument.source_type == "conversation",
+        ).delete()
         db.commit()
         
         count = 0

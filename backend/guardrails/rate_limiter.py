@@ -27,10 +27,15 @@ class TokenBucket:
 
 
 class RateLimiter:
+    # Idle buckets are dropped so that random paths/IPs cannot grow memory forever.
+    CLEANUP_INTERVAL_SECONDS = 60
+    MAX_IDLE_SECONDS = 600
+
     def __init__(self, config: GuardrailsConfig | None = None):
         self.config = config or GuardrailsConfig()
         self._buckets: dict[str, TokenBucket] = {}
         self._lock = Lock()
+        self._last_cleanup = time.monotonic()
 
     def _get_bucket(self, key: str, capacity: int, refill_rate: float) -> TokenBucket:
         with self._lock:
@@ -45,8 +50,14 @@ class RateLimiter:
               ip: str | None = None, endpoint: str | None = None) -> GuardrailResult:
         result = GuardrailResult(passed=True)
 
-        # Per-endpoint budget (user + path).
-        rate_key = f"user:{user_id or 'anon'}:{endpoint or 'global'}"
+        if time.monotonic() - self._last_cleanup > self.CLEANUP_INTERVAL_SECONDS:
+            self._last_cleanup = time.monotonic()
+            self.cleanup(max_age_seconds=self.MAX_IDLE_SECONDS)
+
+        # Per-endpoint budget (caller + path). Anonymous callers are told apart by
+        # IP; sharing one bucket would let a single client exhaust it for everyone.
+        caller = f"user:{user_id}" if user_id else f"anon:{ip or 'unknown'}"
+        rate_key = f"{caller}:{endpoint or 'global'}"
 
         bucket = self._get_bucket(
             rate_key,
@@ -66,6 +77,10 @@ class RateLimiter:
 
         # Global per-IP budget (aggregated across all endpoints). Uses its own,
         # more generous limits so a normal multi-request page load doesn't trip it.
+        if ip is None and user_id:
+            result.passed = not result.blocked
+            return result
+
         ip_key = f"ip:{ip or 'unknown'}"
         ip_bucket = self._get_bucket(
             ip_key,

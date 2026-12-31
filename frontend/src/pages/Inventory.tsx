@@ -278,14 +278,16 @@ const Inventory = () => {
           </motion.div>
 
           {/* AI Chat Assistant — Full Width below the table */}
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.4, delay: 0.35 }}
-            className="h-[420px]"
-          >
-            <ChatBot focusedItem={selectedProduct} />
-          </motion.div>
+          {userRole !== 'viewer' && (
+            <motion.div
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.4, delay: 0.35 }}
+              className="h-[420px]"
+            >
+              <ChatBot focusedItem={selectedProduct} />
+            </motion.div>
+          )}
 
           {/* AI Recommendations */}
           <motion.div

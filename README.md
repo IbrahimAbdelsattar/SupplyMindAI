@@ -1220,7 +1220,7 @@ In **Materials (BOM)**, a manager or admin imports the operational BOM as a UTF-
 
 ```env
 # ── Self-Hosted JWT Auth ──────────────────────────────────
-JWT_SECRET=change-me-to-a-random-secret
+JWT_SECRET_KEY=            # required outside development: openssl rand -hex 64
 JWT_ALGORITHM=HS256
 ACCESS_TOKEN_EXPIRE_MINUTES=15
 REFRESH_TOKEN_EXPIRE_DAYS=7

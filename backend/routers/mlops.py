@@ -7,7 +7,8 @@ from datetime import datetime, timedelta
 import pandas as pd
 from fastapi import APIRouter, Depends
 
-from backend.dependencies import _get_current_user
+from backend.auth.rbac import Permission
+from backend.dependencies import require_permission
 from backend.globals import STORE
 
 
@@ -249,7 +250,7 @@ def _compute_system_metrics() -> dict:
 
 
 @router.get("/metrics")
-def mlops_metrics(user: dict = Depends(_get_current_user)):
+def mlops_metrics(user: dict = Depends(require_permission(Permission.VIEW_MLOPS))):
     metrics = _load_persisted_metrics()
 
     # Compute status card values from real data
@@ -289,7 +290,7 @@ def mlops_metrics(user: dict = Depends(_get_current_user)):
 
 
 @router.get("/langsmith")
-def mlops_langsmith(user: dict = Depends(_get_current_user)):
+def mlops_langsmith(user: dict = Depends(require_permission(Permission.VIEW_MLOPS))):
     """Return LangSmith agent tracing data."""
     from backend.services.langsmith_tracing_service import fetch_tracing_data
     return fetch_tracing_data()

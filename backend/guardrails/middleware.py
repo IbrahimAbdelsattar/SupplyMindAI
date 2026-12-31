@@ -1,9 +1,10 @@
 import os
 import time
 import logging
-from fastapi import Request, Response
-from fastapi.responses import StreamingResponse
+from fastapi import HTTPException, Request, Response
+from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.middleware.base import BaseHTTPMiddleware
+from backend.auth.client_ip import get_client_ip
 from .config import GuardrailsConfig
 from .input_guardrails import InputGuardrails
 from .tenant_guardrails import TenantGuardrails
@@ -16,6 +17,19 @@ from .rate_limiter import RateLimiter
 from .monitor import GuardrailMonitor
 
 logger = logging.getLogger(__name__)
+
+
+def _verified_user_id(request: Request) -> str | None:
+    """User id from a valid access token. Never trust a client-supplied id header."""
+    from backend.auth.tokens import decode_token
+
+    scheme, _, token = request.headers.get("Authorization", "").partition(" ")
+    if scheme != "Bearer" or not token:
+        return None
+    try:
+        return decode_token(token, expected_type="access").get("sub")
+    except HTTPException:
+        return None
 
 
 class GuardrailsMiddleware(BaseHTTPMiddleware):
@@ -57,19 +71,18 @@ class GuardrailsMiddleware(BaseHTTPMiddleware):
         start = time.monotonic()
         self.monitor.record_request(request.url.path)
 
-        user_id = request.headers.get("X-User-ID")
+        user_id = _verified_user_id(request)
         tenant_id = request.headers.get("X-Tenant-ID")
         session_id = request.headers.get("X-Session-ID")
 
         # Enable rate limiter in production only to avoid dev retry storms
         if os.getenv("ENVIRONMENT", "development") == "production":
-            client_ip = request.client.host if request.client else "unknown"
+            client_ip = get_client_ip(request)
             rate_result = self.rate_limiter.check(user_id=user_id, tenant_id=tenant_id, ip=client_ip, endpoint=request.url.path)
             if not rate_result.passed:
-                return Response(
-                    content=f'{{"error":"blocked","message":"Too many requests","detail":"{rate_result.violations[0].details}"}}',
+                return JSONResponse(
+                    {"error": "blocked", "message": "Too many requests", "detail": "Too many requests. Please slow down."},
                     status_code=429,
-                    media_type="application/json",
                 )
 
         if request.method in ("POST", "PUT", "PATCH"):
@@ -85,10 +98,13 @@ class GuardrailsMiddleware(BaseHTTPMiddleware):
                     self.monitor.record_violation(v)
 
                 if input_result.blocked:
-                    return Response(
-                        content=f'{{"error":"blocked","message":"Input guardrail triggered: {v.category.value}","detail":"{v.details}"}}',
+                    return JSONResponse(
+                        {
+                            "error": "blocked",
+                            "message": f"Input guardrail triggered: {v.category.value}",
+                            "detail": v.details,
+                        },
                         status_code=400,
-                        media_type="application/json",
                     )
 
         is_dev = os.getenv("ENVIRONMENT", "development") == "development"

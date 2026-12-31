@@ -13,7 +13,8 @@ import pandas as pd
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import FileResponse, StreamingResponse
 
-from backend.dependencies import _get_current_user, _utc_now
+from backend.auth.rbac import Permission
+from backend.dependencies import _get_current_user, _utc_now, require_permission
 from backend.db import SessionLocal, User, UserSettings
 from backend.globals import PROJECT_ROOT, MODELS, STORE
 
@@ -25,6 +26,14 @@ router = APIRouter(prefix="/api/v1/system", tags=["system"])
 
 REPORTS_DIR = PROJECT_ROOT / "reports"
 os.makedirs(REPORTS_DIR, exist_ok=True)
+
+
+def _report_path(filename: str) -> Path:
+    """Resolve a report file name, refusing anything not directly in REPORTS_DIR."""
+    path = (REPORTS_DIR / filename).resolve()
+    if path.parent != REPORTS_DIR.resolve():
+        raise HTTPException(status_code=403, detail="Invalid file path")
+    return path
 
 
 # ── Alerts ──
@@ -572,7 +581,7 @@ def _load_existing_reports() -> list[ReportItem]:
 
 
 @router.post("/reports/generate")
-def system_reports_generate(user: dict = Depends(_get_current_user)):
+def system_reports_generate(user: dict = Depends(require_permission(Permission.GENERATE_REPORTS))):
     try:
         reports = _generate_all_reports()
         if not reports:
@@ -585,7 +594,7 @@ def system_reports_generate(user: dict = Depends(_get_current_user)):
 
 
 @router.post("/reports/generate/{report_type}")
-def system_reports_generate_type(report_type: str, user: dict = Depends(_get_current_user)):
+def system_reports_generate_type(report_type: str, user: dict = Depends(require_permission(Permission.GENERATE_REPORTS))):
     if report_type not in REPORT_BUILDERS:
         raise HTTPException(status_code=400, detail=f"Unknown report type: {report_type}. Valid: {list(REPORT_BUILDERS.keys())}")
     try:
@@ -602,7 +611,7 @@ def system_reports_generate_type(report_type: str, user: dict = Depends(_get_cur
 
 
 @router.get("/reports/list")
-def system_reports_list(user: dict = Depends(_get_current_user)):
+def system_reports_list(user: dict = Depends(require_permission(Permission.VIEW_REPORTS))):
     try:
         reports = _load_existing_reports()
         return {"reports": [r.model_dump() for r in reports]}
@@ -611,17 +620,17 @@ def system_reports_list(user: dict = Depends(_get_current_user)):
 
 
 @router.delete("/reports/{report_id}")
-def system_reports_delete(report_id: str, user: dict = Depends(_get_current_user)):
+def system_reports_delete(report_id: str, user: dict = Depends(require_permission(Permission.GENERATE_REPORTS))):
     try:
-        meta_path = REPORTS_DIR / f"{report_id}.meta.json"
-        csv_path = REPORTS_DIR / f"{report_id}.csv"
+        meta_path = _report_path(f"{report_id}.meta.json")
+        csv_path = _report_path(f"{report_id}.csv")
         deleted = False
         if meta_path.exists():
             with open(meta_path, "r") as f:
                 data = json.load(f)
             csv_name = data.get("download_url", "").split("/")[-1]
             if csv_name:
-                csv_target = REPORTS_DIR / csv_name
+                csv_target = _report_path(csv_name)
                 if csv_target.exists():
                     csv_target.unlink()
                     deleted = True
@@ -640,12 +649,10 @@ def system_reports_delete(report_id: str, user: dict = Depends(_get_current_user
 
 
 @router.get("/reports/download/{filename}")
-def system_reports_download(filename: str, user: dict = Depends(_get_current_user)):
+def system_reports_download(filename: str, user: dict = Depends(require_permission(Permission.DOWNLOAD_REPORTS))):
     try:
-        safe_path = (REPORTS_DIR / filename).resolve()
-        if not str(safe_path).startswith(str(REPORTS_DIR.resolve())):
-            raise HTTPException(status_code=403, detail="Invalid file path")
-        if not safe_path.exists():
+        safe_path = _report_path(filename)
+        if not safe_path.is_file():
             raise HTTPException(status_code=404, detail="File not found")
         media_type = "text/csv" if filename.endswith(".csv") else "application/json"
         return FileResponse(str(safe_path), media_type=media_type, filename=filename)

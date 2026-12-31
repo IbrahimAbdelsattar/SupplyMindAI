@@ -1,10 +1,10 @@
 {
-  "trained_at": "2026-07-10T23:22:32.527653",
-  "mae": 47.06,
-  "rmse": 60.43,
+  "trained_at": "2026-12-31T09:08:44.969701",
+  "mae": 48.25,
+  "rmse": 61.52,
   "r2": 0.9979,
-  "wape": 0.0172,
-  "accuracy_pct": 98.28,
+  "wape": 0.0177,
+  "accuracy_pct": 98.23,
   "train_rows": 594,
   "test_rows": 66,
   "split_date": "2024-06-01"

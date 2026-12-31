@@ -120,6 +120,7 @@ node_modules
 backend/supplymind.db
 backend/data/supplymind_dev.db*
 backend/alembic.ini
+notifications/user_state/
 bun.lock
 bun.lockb
 

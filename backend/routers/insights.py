@@ -5,7 +5,7 @@ import logging
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 
-from backend.dependencies import _get_current_user, require_permission
+from backend.dependencies import require_permission
 from backend.auth.rbac import Permission
 from backend.schemas.insights import InsightsGeneratePayload, ChatPayload
 
@@ -45,7 +45,7 @@ async def insights_generate_stream(
 # LLM Observability Endpoints
 # ---------------------------------------------------------------------------
 @router.get("/monitor/stats")
-def llm_monitor_stats(user: dict = Depends(_get_current_user)):
+def llm_monitor_stats(user: dict = Depends(require_permission(Permission.VIEW_MLOPS))):
     """Return aggregated LLM call statistics per feature."""
     from backend.llm.monitor import llm_monitor
 
@@ -59,7 +59,7 @@ def llm_monitor_stats(user: dict = Depends(_get_current_user)):
 def llm_monitor_recent(
     limit: int = 50,
     feature: str | None = None,
-    user: dict = Depends(_get_current_user),
+    user: dict = Depends(require_permission(Permission.VIEW_MLOPS)),
 ):
     """Return recent LLM call records."""
     from backend.llm.monitor import llm_monitor
@@ -71,7 +71,7 @@ def llm_monitor_recent(
 
 
 @router.get("/monitor/cache")
-def llm_cache_stats(user: dict = Depends(_get_current_user)):
+def llm_cache_stats(user: dict = Depends(require_permission(Permission.VIEW_MLOPS))):
     """Return LLM response cache statistics."""
     from backend.llm.cache import get_cache, is_cache_enabled
 

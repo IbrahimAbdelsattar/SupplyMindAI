@@ -10,7 +10,8 @@ from pydantic import BaseModel, Field
 from backend.knowledge import copilot_chat, ingest_document, is_knowledge_available, rag_query, semantic_search
 from backend.knowledge.config import get_knowledge_settings
 
-from backend.dependencies import _get_current_user
+from backend.auth.rbac import Permission
+from backend.dependencies import _get_current_user, require_permission
 
 router = APIRouter(tags=["knowledge"])
 
@@ -74,7 +75,7 @@ def knowledge_status(user: Any = Depends(_get_user)) -> dict[str, Any]:
 
 
 @router.post("/knowledge/ingest")
-def knowledge_ingest(payload: IngestRequest, user: Any = Depends(_get_user)) -> dict[str, Any]:
+def knowledge_ingest(payload: IngestRequest, user: Any = Depends(require_permission(Permission.MANAGE_DATA))) -> dict[str, Any]:
     _require_knowledge()
     result = ingest_document(
         title=payload.title,
@@ -90,7 +91,7 @@ def knowledge_ingest(payload: IngestRequest, user: Any = Depends(_get_user)) -> 
 
 
 @router.post("/knowledge/search")
-def knowledge_search(payload: SearchRequest, user: Any = Depends(_get_user)) -> dict[str, Any]:
+def knowledge_search(payload: SearchRequest, user: Any = Depends(require_permission(Permission.USE_COPILOT))) -> dict[str, Any]:
     _require_knowledge()
     results = semantic_search(
         payload.query,
@@ -103,7 +104,7 @@ def knowledge_search(payload: SearchRequest, user: Any = Depends(_get_user)) -> 
 
 
 @router.post("/rag/query")
-def rag_query_endpoint(payload: RagQueryRequest, user: Any = Depends(_get_user)) -> dict[str, Any]:
+def rag_query_endpoint(payload: RagQueryRequest, user: Any = Depends(require_permission(Permission.USE_COPILOT))) -> dict[str, Any]:
     return rag_query(
         payload.question,
         source_type=payload.source_type,
@@ -114,7 +115,7 @@ def rag_query_endpoint(payload: RagQueryRequest, user: Any = Depends(_get_user))
 
 
 @router.post("/copilot/chat")
-def copilot_chat_endpoint(payload: CopilotChatRequest, user: Any = Depends(_get_user)) -> dict[str, Any]:
+def copilot_chat_endpoint(payload: CopilotChatRequest, user: Any = Depends(require_permission(Permission.USE_COPILOT))) -> dict[str, Any]:
     return copilot_chat(
         message=payload.message,
         user_id=_user_id(user),
@@ -127,7 +128,7 @@ def copilot_chat_endpoint(payload: CopilotChatRequest, user: Any = Depends(_get_
 @router.post("/copilot/chat/stream")
 async def copilot_chat_stream_endpoint(
     payload: CopilotChatRequest,
-    user: Any = Depends(_get_user),
+    user: Any = Depends(require_permission(Permission.USE_COPILOT)),
 ) -> StreamingResponse:
     from fastapi.responses import StreamingResponse
     import uuid
