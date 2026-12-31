@@ -43,7 +43,7 @@ export const ProfileTab = ({ user, onNameChange }: ProfileTabProps) => {
               <p className="text-base sm:text-lg font-semibold truncate">{displayName}</p>
               <p className="text-sm text-muted-foreground truncate">{displayEmail}</p>
               <p className="text-xs sm:text-sm text-primary capitalize mt-0.5 sm:mt-1">
-                {t('settings:roleAccount', { role: user?.role })}
+                {t('settings:roleAccount', { role: t(`admin:role.${user?.role || 'viewer'}`) })}
               </p>
             </div>
           </div>
@@ -62,17 +62,16 @@ export const ProfileTab = ({ user, onNameChange }: ProfileTabProps) => {
 
         <div className="space-y-4 max-w-md pt-4 border-t border-border/50">
           <div className="space-y-2">
-            <Label htmlFor="name">{t('settings:name', 'Name')}</Label>
+            <Label htmlFor="name">{t('admin:table.header.name')}</Label>
             <Input
               id="name"
               value={displayName}
               onChange={(e) => onNameChange?.(e.target.value)}
-              placeholder="Your name"
               className="neu-basin"
             />
           </div>
           <div className="space-y-2">
-            <Label htmlFor="email">{t('settings:email', 'Email')}</Label>
+            <Label htmlFor="email">{t('admin:table.header.email')}</Label>
             <Input
               id="email"
               value={displayEmail}

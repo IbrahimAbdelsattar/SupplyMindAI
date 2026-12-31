@@ -1,26 +1,12 @@
 import * as React from "react";
-import { motion } from "framer-motion";
 import { cn } from "@/lib/utils";
 
+/** Header, content and footer bring their own padding, so the card itself has none. */
 const Card = React.forwardRef<
   HTMLDivElement,
   React.HTMLAttributes<HTMLDivElement> & { hoverLift?: boolean }
->(({ className, hoverLift = true, ...props }, ref) => (
-  <motion.div
-    ref={ref}
-    className={cn("neu-card", className)}
-    whileHover={
-      hoverLift
-        ? {
-            y: -2,
-            boxShadow:
-              "8px 8px 20px rgba(163,177,198,0.6), -8px -8px 20px rgba(255,255,255,0.9)",
-          }
-        : undefined
-    }
-    transition={{ type: "spring", stiffness: 400, damping: 25 }}
-    {...(props as React.HTMLAttributes<HTMLDivElement>)}
-  />
+>(({ className, hoverLift = false, ...props }, ref) => (
+  <div ref={ref} className={cn("neu-card p-0", hoverLift && "neu-lift", className)} {...props} />
 ));
 Card.displayName = "Card";
 

@@ -121,7 +121,7 @@ export const AuthContextProvider: React.FC<{ children: React.ReactNode }> = ({ c
     });
 
     if (!res.ok) {
-      let err: any;
+      let err: { detail?: string | { message?: string } | { msg?: string }[]; message?: string };
       try {
         err = await res.json();
       } catch {
@@ -135,7 +135,7 @@ export const AuthContextProvider: React.FC<{ children: React.ReactNode }> = ({ c
         if (typeof err.detail === 'string') {
           errorMsg = err.detail;
         } else if (Array.isArray(err.detail)) {
-          errorMsg = err.detail.map((e: any) => e.msg || JSON.stringify(e)).join(', ');
+          errorMsg = err.detail.map((e) => e.msg || JSON.stringify(e)).join(', ');
         } else if (typeof err.detail === 'object') {
           errorMsg = err.detail.message || JSON.stringify(err.detail);
         }

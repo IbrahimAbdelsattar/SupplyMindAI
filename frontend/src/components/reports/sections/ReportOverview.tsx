@@ -1,7 +1,7 @@
+import { useTranslation } from 'react-i18next';
 import React from 'react';
 import { FileText, HardDrive, TrendingUp, AlertTriangle } from 'lucide-react';
 import { SectionHeader } from '../shared/SectionHeader';
-import { TYPE_COLORS } from '../data/useReports';
 
 interface Props {
   totalReports: number;
@@ -11,13 +11,14 @@ interface Props {
 }
 
 const metrics = [
-  { key: 'total', label: 'Total Reports', icon: FileText, color: 'bg-blue-500/10 text-blue-600 dark:text-blue-400' },
-  { key: 'size', label: 'Storage Used', icon: HardDrive, color: 'bg-violet-500/10 text-violet-600 dark:text-violet-400' },
-  { key: 'health', label: 'Inventory Health', icon: TrendingUp, color: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' },
-  { key: 'issues', label: 'Active Issues', icon: AlertTriangle, color: 'bg-rose-500/10 text-rose-600 dark:text-rose-400' },
+  { key: 'total', icon: FileText, color: 'bg-blue-500/10 text-blue-600 dark:text-blue-400' },
+  { key: 'size', icon: HardDrive, color: 'bg-violet-500/10 text-violet-600 dark:text-violet-400' },
+  { key: 'health', icon: TrendingUp, color: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' },
+  { key: 'issues', icon: AlertTriangle, color: 'bg-rose-500/10 text-rose-600 dark:text-rose-400' },
 ];
 
 export function ReportOverview({ totalReports, formattedTotalSize, healthyPct, issuesCount }: Props) {
+  const { t } = useTranslation('reports');
   const values: Record<string, string | number> = {
     total: totalReports,
     size: formattedTotalSize,
@@ -26,10 +27,10 @@ export function ReportOverview({ totalReports, formattedTotalSize, healthyPct, i
   };
 
   return (
-    <section aria-label="Report overview metrics">
+    <section aria-label={t('overview.title')}>
       <SectionHeader
-        title="Report Overview"
-        subtitle="Key metrics across all reports"
+        title={t('overview.title')}
+        subtitle={t('overview.subtitle')}
         icon={<TrendingUp className="w-4 h-4" />}
       />
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
@@ -38,7 +39,7 @@ export function ReportOverview({ totalReports, formattedTotalSize, healthyPct, i
           return (
             <div
               key={m.key}
-              className="rounded-2xl border border-slate-200/60 dark:border-slate-700/40 bg-white dark:bg-slate-900 p-4 sm:p-5"
+              className="neu-card rounded-2xl p-4 sm:p-5"
               style={{ animationDelay: `${i * 50}ms` }}
             >
               <div className="flex items-center gap-3">
@@ -46,8 +47,8 @@ export function ReportOverview({ totalReports, formattedTotalSize, healthyPct, i
                   <Icon className="w-5 h-5" />
                 </div>
                 <div>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">{m.label}</p>
-                  <p className="text-lg font-bold text-slate-900 dark:text-white">{values[m.key]}</p>
+                  <p className="text-xs text-muted-foreground">{t(`overview.${m.key}`)}</p>
+                  <p className="text-lg font-bold text-foreground" dir="ltr">{values[m.key]}</p>
                 </div>
               </div>
             </div>

@@ -47,5 +47,12 @@
     "csv": "Export CSV",
     "filename": "forecast_export.csv",
     "csvHeader": "Date,Actual,Forecast,Lower,Upper"
+  },
+  "trend": {
+    "stable": "Stable",
+    "increasing": "Increasing",
+    "decreasing": "Decreasing",
+    "up": "Up",
+    "down": "Down"
   }
 }

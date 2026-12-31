@@ -81,7 +81,7 @@ export function MorningBrief({ data }: MorningBriefProps) {
 
       {/* Top Priority Callout */}
       {priority && (
-        <div className="border-l-4 border-blue-500 bg-blue-500/5 dark:bg-blue-500/5 rounded-r-lg p-4 mb-6">
+        <div className="border-s-4 border-blue-500 bg-blue-500/5 dark:bg-blue-500/5 rounded-e-lg p-4 mb-6">
           <p className="text-[10px] font-semibold text-blue-600 dark:text-blue-400 uppercase tracking-wider mb-1">
             {t('morningBrief.topPriority')}
           </p>

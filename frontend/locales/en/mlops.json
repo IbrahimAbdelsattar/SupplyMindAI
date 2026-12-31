@@ -69,6 +69,7 @@
     "seconds": "{{value}}s",
     "fetchError": "Failed to load LangSmith data",
     "viewInLangSmith": "Open in LangSmith",
-    "refresh": "Refresh"
+    "refresh": "Refresh",
+    "successRate": "Success rate"
   }
 }

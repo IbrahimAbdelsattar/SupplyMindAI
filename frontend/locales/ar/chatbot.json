@@ -29,5 +29,8 @@
   "selected": "المحدد:",
   "noSelection": "لم يتم تحديد منتج",
   "askAbout": "اسأل عن",
-  "inputPlaceholder": "اكتب رسالة..."
+  "inputPlaceholder": "اكتب رسالة...",
+  "open": "فتح المساعد",
+  "close": "إغلاق المساعد",
+  "send": "إرسال الرسالة"
 }

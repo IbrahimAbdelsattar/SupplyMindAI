@@ -90,6 +90,17 @@ def _build_morning_brief(
     if not executive_summary.strip():
         executive_summary = "All systems are operating within normal parameters."
 
+    parts_ar = []
+    if critical_count > 0:
+        parts_ar.append(f"تنبيهات حرجة تحتاج إلى تدخل فوري: {critical_count}")
+    if warning_count > 0:
+        parts_ar.append(f"منتجات بمخزون منخفض: {warning_count}")
+    if healthy_count > 0:
+        parts_ar.append(f"منتجات بحالة طبيعية: {healthy_count}")
+    parts_ar.append(f"صحة المخزون {inventory_health}%")
+    parts_ar.append(f"دقة التوقعات {forecast_accuracy}%")
+    executive_summary_ar = "، ".join(parts_ar) + "."
+
     top_priority = ""
     top_priorityAr = ""
     if stockout_products:
@@ -115,7 +126,7 @@ def _build_morning_brief(
     return {
         "date": now.isoformat(),
         "executiveSummary": executive_summary,
-        "executiveSummaryAr": executive_summary,
+        "executiveSummaryAr": executive_summary_ar,
         "criticalCount": critical_count,
         "warningCount": warning_count,
         "healthyCount": healthy_count,

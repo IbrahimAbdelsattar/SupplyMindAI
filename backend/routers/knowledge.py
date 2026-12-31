@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from backend.knowledge import copilot_chat, ingest_document, is_knowledge_available, rag_query, semantic_search
@@ -130,7 +131,6 @@ async def copilot_chat_stream_endpoint(
     payload: CopilotChatRequest,
     user: Any = Depends(require_permission(Permission.USE_COPILOT)),
 ) -> StreamingResponse:
-    from fastapi.responses import StreamingResponse
     import uuid
     from backend.knowledge.stream import stream_copilot_chat
 

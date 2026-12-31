@@ -1,4 +1,5 @@
-import { useCallback } from 'react';
+import { useCallback, useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/api';
 import type {
@@ -21,15 +22,32 @@ interface CommandCenterAPIResponse {
   supplyChainNodes: SupplyChainNode[];
 }
 
+/** The API sends Arabic text beside the English in `<field>Ar`; use it where present. */
+export function toArabic<T>(value: T): T {
+  if (Array.isArray(value)) return value.map(toArabic) as T;
+  if (!value || typeof value !== 'object') return value;
+  const source = value as Record<string, unknown>;
+  return Object.fromEntries(
+    Object.entries(source).map(([key, field]) => [key, source[`${key}Ar`] || toArabic(field)]),
+  ) as T;
+}
+
 export function useCommandCenter() {
+  const { i18n } = useTranslation();
   const queryClient = useQueryClient();
 
-  const { data, isLoading, error } = useQuery<CommandCenterAPIResponse>({
+  const { data: response, isLoading, error } = useQuery<CommandCenterAPIResponse>({
     queryKey: COMMAND_CENTER_QUERY_KEY,
     queryFn: () => apiFetch<CommandCenterAPIResponse>('/command-center/dashboard'),
     staleTime: 5 * 60 * 1000,
     refetchOnWindowFocus: false,
   });
+
+  const isArabic = i18n.language.startsWith('ar');
+  const data = useMemo(
+    () => (response && isArabic ? toArabic(response) : response),
+    [response, isArabic],
+  );
 
   const acknowledgeAlert = useCallback(
     (alertId: string) => {

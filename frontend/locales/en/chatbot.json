@@ -29,5 +29,8 @@
   "selected": "Focused:",
   "noSelection": "No product selected",
   "askAbout": "Ask about",
-  "inputPlaceholder": "Type a message..."
+  "inputPlaceholder": "Type a message...",
+  "open": "Open assistant",
+  "close": "Close assistant",
+  "send": "Send message"
 }

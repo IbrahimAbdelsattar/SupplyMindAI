@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { motion } from 'framer-motion';
 import { DashboardSidebar } from '@/components/dashboard/DashboardSidebar';
+import { formatDate } from '@/lib/dateFormat';
 import { DashboardHeader } from '@/components/dashboard/DashboardHeader';
 import { AIChatbot } from '@/components/chatbot/AIChatbot';
 import { useToast } from '@/hooks/use-toast';
@@ -116,7 +117,7 @@ const MLOps = () => {
           subtitle={t('mlops:subtitle')}
         />
 
-        <main className="flex-1 p-3 sm:p-6 space-y-4 sm:space-y-6 overflow-y-auto">
+        <main className="flex-1 p-3 pb-24 sm:p-6 sm:pb-24 space-y-4 sm:space-y-6 overflow-y-auto">
           <AISummaryCard
             title={t('mlops:driftInvestigation')}
             sourceType="mlops"
@@ -137,18 +138,18 @@ const MLOps = () => {
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.4, delay: index * 0.1 }}
               >
-                <Card>
-                  <CardContent className="pt-4 sm:pt-6">
-                    <div className="flex items-center gap-3 sm:gap-4">
+                <Card className="h-full">
+                  <CardContent className="p-4 sm:p-5">
+                    <div className="flex items-center gap-3">
                       <div className={cn(
                         'w-10 h-10 sm:w-12 sm:h-12 rounded-xl flex items-center justify-center flex-shrink-0',
                         `bg-${item.color}/10`
                       )}>
                         <item.icon className={cn('w-5 h-5 sm:w-6 sm:h-6', `text-${item.color}`)} />
                       </div>
-                      <div className="flex-1">
+                      <div className="flex-1 min-w-0">
                         <p className="text-xs sm:text-sm text-muted-foreground leading-tight mb-1">{item.label}</p>
-                        <p className="text-base sm:text-lg font-bold leading-tight">{item.value}</p>
+                        <p className="text-sm sm:text-lg font-bold leading-tight whitespace-nowrap">{item.value}</p>
                       </div>
                     </div>
                   </CardContent>
@@ -206,17 +207,17 @@ const MLOps = () => {
                 {tracing && (
                   <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-3">
                     <div className="bg-muted/40 rounded-xl p-3 text-center border border-border">
-                      <p className="text-[10px] text-muted-foreground mb-0.5">{t('mlops:langsmith.tracingStatus')}</p>
+                      <p className="text-xs text-muted-foreground mb-0.5">{t('mlops:langsmith.tracingStatus')}</p>
                       <p className={cn('text-sm font-bold', tracing.enabled ? 'text-success' : 'text-destructive')}>
                         {tracing.enabled ? t('mlops:langsmith.enabled') : t('mlops:langsmith.disabled')}
                       </p>
                     </div>
                     <div className="bg-muted/40 rounded-xl p-3 text-center border border-border">
-                      <p className="text-[10px] text-muted-foreground mb-0.5">{t('mlops:langsmith.project')}</p>
+                      <p className="text-xs text-muted-foreground mb-0.5">{t('mlops:langsmith.project')}</p>
                       <p className="text-sm font-bold text-primary truncate">{tracing.project}</p>
                     </div>
                     <div className="bg-muted/40 rounded-xl p-3 text-center border border-border">
-                      <p className="text-[10px] text-muted-foreground mb-0.5">{t('mlops:langsmith.totalCalls')}</p>
+                      <p className="text-xs text-muted-foreground mb-0.5">{t('mlops:langsmith.totalCalls')}</p>
                       <p className="text-sm font-bold">
                         <span className="flex items-center justify-center gap-1">
                           <Hash className="w-3.5 h-3.5 text-primary" />
@@ -225,7 +226,7 @@ const MLOps = () => {
                       </p>
                     </div>
                     <div className="bg-muted/40 rounded-xl p-3 text-center border border-border">
-                      <p className="text-[10px] text-muted-foreground mb-0.5">{t('mlops:langsmith.errorsToday')}</p>
+                      <p className="text-xs text-muted-foreground mb-0.5">{t('mlops:langsmith.errorsToday')}</p>
                       <p className={cn(
                         'text-sm font-bold',
                         tracing.errors_last_24h > 0 ? 'text-destructive' : 'text-success'
@@ -291,7 +292,7 @@ const MLOps = () => {
                                   <h4 className="font-semibold text-sm sm:text-base truncate">
                                     {agent.label}
                                   </h4>
-                                  <p className="text-[10px] sm:text-xs text-muted-foreground truncate mt-0.5">
+                                  <p className="text-xs sm:text-xs text-muted-foreground truncate mt-0.5">
                                     {t('mlops:langsmith.model')}: {agent.model}
                                   </p>
                                 </div>
@@ -299,7 +300,7 @@ const MLOps = () => {
                                 <Badge
                                   variant="outline"
                                   className={cn(
-                                    'text-[10px] sm:text-xs flex items-center gap-1 flex-shrink-0 w-fit',
+                                    'text-xs sm:text-xs flex items-center gap-1 flex-shrink-0 w-fit',
                                     status.text,
                                     status.border
                                   )}
@@ -312,7 +313,7 @@ const MLOps = () => {
                               {/* Metrics row */}
                               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3 mt-3">
                                 <div className="bg-muted/30 rounded-lg px-3 py-2">
-                                  <p className="text-[10px] text-muted-foreground flex items-center gap-1">
+                                  <p className="text-xs text-muted-foreground flex items-center gap-1">
                                     <Hash className="w-3 h-3" />
                                     {t('mlops:langsmith.calls')}
                                   </p>
@@ -320,7 +321,7 @@ const MLOps = () => {
                                 </div>
 
                                 <div className="bg-muted/30 rounded-lg px-3 py-2">
-                                  <p className="text-[10px] text-muted-foreground flex items-center gap-1">
+                                  <p className="text-xs text-muted-foreground flex items-center gap-1">
                                     <AlertCircle className="w-3 h-3" />
                                     {t('mlops:langsmith.errors')}
                                   </p>
@@ -333,7 +334,7 @@ const MLOps = () => {
                                 </div>
 
                                 <div className="bg-muted/30 rounded-lg px-3 py-2">
-                                  <p className="text-[10px] text-muted-foreground flex items-center gap-1">
+                                  <p className="text-xs text-muted-foreground flex items-center gap-1">
                                     <Gauge className="w-3 h-3" />
                                     {t('mlops:langsmith.avgLatency')}
                                   </p>
@@ -345,16 +346,13 @@ const MLOps = () => {
                                 </div>
 
                                 <div className="bg-muted/30 rounded-lg px-3 py-2">
-                                  <p className="text-[10px] text-muted-foreground flex items-center gap-1">
+                                  <p className="text-xs text-muted-foreground flex items-center gap-1">
                                     <Clock className="w-3 h-3" />
                                     {t('mlops:langsmith.lastSeen')}
                                   </p>
                                   <p className="text-xs font-medium mt-0.5 truncate">
                                     {agent.last_seen
-                                      ? new Date(agent.last_seen).toLocaleString(i18n.language, {
-                                          dateStyle: 'short',
-                                          timeStyle: 'short',
-                                        })
+                                      ? formatDate(agent.last_seen, true)
                                       : t('mlops:langsmith.noLatency')}
                                   </p>
                                 </div>
@@ -364,12 +362,12 @@ const MLOps = () => {
                               {agent.calls_last_24h > 0 && (
                                 <div className="mt-3">
                                   <div className="flex items-center justify-between mb-1">
-                                    <span className="text-[10px] text-muted-foreground flex items-center gap-1">
+                                    <span className="text-xs text-muted-foreground flex items-center gap-1">
                                       <Shield className="w-3 h-3" />
-                                      Success Rate
+                                      {t('mlops:langsmith.successRate')}
                                     </span>
                                     <span className={cn(
-                                      'text-[10px] font-bold',
+                                      'text-xs font-bold',
                                       agent.errors_last_24h === 0 ? 'text-success' : 'text-warning'
                                     )}>
                                       {Math.round(((agent.calls_last_24h - agent.errors_last_24h) / agent.calls_last_24h) * 100)}%
@@ -485,7 +483,7 @@ const MLOps = () => {
                         </div>
                         <div className="min-w-0">
                           <p className="font-medium text-sm sm:text-base truncate">{item.feature}</p>
-                          <p className="text-[10px] sm:text-xs text-muted-foreground">{t('mlops:drift.driftLabel', { value: item.drift })}</p>
+                          <p className="text-xs sm:text-xs text-muted-foreground">{t('mlops:drift.driftLabel', { value: item.drift })}</p>
                         </div>
                       </div>
                       <Badge
@@ -548,7 +546,7 @@ const MLOps = () => {
                       <p className="text-xs font-semibold text-primary">
                         {i18n.language === 'ar' ? 'سياسة إعادة التدريب المجدولة' : 'Scheduled Retraining Policy'}
                       </p>
-                      <p className="text-[10px] text-muted-foreground mt-0.5 leading-relaxed">
+                      <p className="text-xs text-muted-foreground mt-0.5 leading-relaxed">
                         {i18n.language === 'ar' 
                           ? 'إعادة التدريب الشهري التلقائي نشط (يعمل كل 30 يومًا). يتم ملائمة النموذج تلقائيًا على مجموعات البيانات الجديدة لمنع تدهور دقة التنبؤ.'
                           : 'Automatic monthly retraining is active (runs every 30 days). The model is automatically fit on new enriched datasets to prevent prediction accuracy degradation.'
@@ -572,14 +570,14 @@ const MLOps = () => {
                         </div>
                         <div className="min-w-0">
                           <p className="font-medium text-sm sm:text-base truncate">{item.date}</p>
-                          <p className="text-[10px] sm:text-xs text-muted-foreground truncate">{t('mlops:retraining.triggerLabel', { trigger: item.trigger })}</p>
+                          <p className="text-xs sm:text-xs text-muted-foreground truncate">{t('mlops:retraining.triggerLabel', { trigger: item.trigger })}</p>
                         </div>
                       </div>
                       <div className="text-right flex-shrink-0">
                         <Badge variant="outline" className="border-success/50 text-success text-xs mb-0.5">
                         {t(item.status === 'healthy' ? 'mlops:drift.statusHealthy' : 'mlops:drift.statusWarning')}
                         </Badge>
-                        <p className="text-[10px] sm:text-xs text-success font-medium">{item.improvement}</p>
+                        <p className="text-xs sm:text-xs text-success font-medium">{item.improvement}</p>
                       </div>
                     </motion.div>
                   ))}

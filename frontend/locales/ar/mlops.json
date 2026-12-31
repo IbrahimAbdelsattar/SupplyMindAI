@@ -69,6 +69,7 @@
     "seconds": "{{value}} ثانية",
     "fetchError": "فشل تحميل بيانات LangSmith",
     "viewInLangSmith": "فتح في LangSmith",
-    "refresh": "تحديث"
+    "refresh": "تحديث",
+    "successRate": "نسبة النجاح"
   }
 }

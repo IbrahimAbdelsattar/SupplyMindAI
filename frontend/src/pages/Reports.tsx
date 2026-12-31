@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { motion } from 'framer-motion';
 import { DashboardSidebar } from '@/components/dashboard/DashboardSidebar';
 import { DashboardHeader } from '@/components/dashboard/DashboardHeader';
@@ -36,6 +37,7 @@ const staggerItem = {
 };
 
 const Reports = () => {
+  const { t } = useTranslation('reports');
   const {
     reports,
     recommendations,
@@ -60,11 +62,11 @@ const Reports = () => {
 
       <div className="flex-1 flex flex-col min-w-0">
         <DashboardHeader
-          title="Reports"
-          subtitle="Analytics, insights, and report generation"
+          title={t('header_title')}
+          subtitle={t('header_subtitle')}
         />
 
-        <main className="flex-1 p-3 sm:p-6 overflow-y-auto">
+        <main className="flex-1 p-3 pb-24 sm:p-6 sm:pb-24 overflow-y-auto">
           <motion.div
             variants={staggerContainer}
             initial="hidden"

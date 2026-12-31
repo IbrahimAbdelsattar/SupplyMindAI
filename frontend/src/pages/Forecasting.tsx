@@ -222,7 +222,7 @@ const Forecasting = () => {
           subtitle={t('forecasting:subtitle')} 
         />
 
-        <main className="flex-1 p-3 sm:p-6 space-y-4 sm:space-y-6 overflow-y-auto">
+        <main className="flex-1 p-3 pb-24 sm:p-6 sm:pb-24 space-y-4 sm:space-y-6 overflow-y-auto">
           {/* Controls */}
           <motion.div
             initial={{ opacity: 0, y: 20 }}
@@ -302,41 +302,41 @@ const Forecasting = () => {
               className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4"
             >
               <Card className="flex flex-col min-h-[110px]">
-                <CardHeader className="pb-2 flex-1 flex flex-col justify-between">
-                  <CardDescription className="text-xs truncate">{t('forecasting:kpi.forecastDemand')}</CardDescription>
+                <CardHeader className="p-4 sm:p-5 flex-1 flex flex-col justify-between">
+                  <CardDescription className="text-xs">{t('forecasting:kpi.forecastDemand')}</CardDescription>
                   <CardTitle className="text-xl sm:text-2xl truncate" title={summary.totalDemand.toLocaleString()}>
                     {formatCompactNumber(summary.totalDemand)}
                   </CardTitle>
-                  <p className="text-xs text-muted-foreground truncate">{t('forecasting:kpi.units')}</p>
+                  <p className="text-xs text-muted-foreground">{t('forecasting:kpi.units')}</p>
                 </CardHeader>
               </Card>
               <Card className="flex flex-col min-h-[110px]">
-                <CardHeader className="pb-2 flex-1 flex flex-col justify-between">
-                  <CardDescription className="text-xs truncate">{t('forecasting:kpi.confidenceLevel')}</CardDescription>
+                <CardHeader className="p-4 sm:p-5 flex-1 flex flex-col justify-between">
+                  <CardDescription className="text-xs">{t('forecasting:kpi.confidenceLevel')}</CardDescription>
                   <CardTitle className="text-xl sm:text-2xl truncate">
                     {summary.avgConfidence === null ? '—' : `${Math.round(summary.avgConfidence)}%`}
                   </CardTitle>
-                  <p className="text-xs text-muted-foreground truncate">{t('forecasting:kpi.confidenceLevelDesc')}</p>
+                  <p className="text-xs text-muted-foreground">{t('forecasting:kpi.confidenceLevelDesc')}</p>
                 </CardHeader>
               </Card>
               <Card className="flex flex-col min-h-[110px]">
-                <CardHeader className="pb-2 flex-1 flex flex-col justify-between">
-                  <CardDescription className="text-xs truncate">{t('forecasting:kpi.demandTrend')}</CardDescription>
+                <CardHeader className="p-4 sm:p-5 flex-1 flex flex-col justify-between">
+                  <CardDescription className="text-xs">{t('forecasting:kpi.demandTrend')}</CardDescription>
                   <CardTitle className="text-xl sm:text-2xl capitalize truncate">
-                    {summary.latestTrend ?? '—'}
+                    {summary.latestTrend ? t(`forecasting:trend.${summary.latestTrend.toLowerCase()}`, summary.latestTrend) : '—'}
                   </CardTitle>
-                  <p className="text-xs text-muted-foreground truncate">{t('forecasting:kpi.demandTrendDesc')}</p>
+                  <p className="text-xs text-muted-foreground">{t('forecasting:kpi.demandTrendDesc')}</p>
                 </CardHeader>
               </Card>
               <Card className="flex flex-col min-h-[110px]">
-                <CardHeader className="pb-2 flex-1 flex flex-col justify-between">
-                  <CardDescription className="text-xs truncate">{t('forecasting:kpi.revenueForecast')}</CardDescription>
+                <CardHeader className="p-4 sm:p-5 flex-1 flex flex-col justify-between">
+                  <CardDescription className="text-xs">{t('forecasting:kpi.revenueForecast')}</CardDescription>
                   <CardTitle className="text-xl sm:text-2xl truncate" title={summary.totalRevenue > 0 ? formatCurrency(summary.totalRevenue) : ''}>
                     {summary.totalRevenue > 0
                       ? formatCurrency(summary.totalRevenue, true) // Using true for compact format
                       : '—'}
                   </CardTitle>
-                  <p className="text-xs text-muted-foreground truncate">
+                  <p className="text-xs text-muted-foreground">
                     {summary.totalRevenue > 0 ? t('forecasting:kpi.revenueForecastDesc') : t('forecasting:kpi.revenueForecastNa')}
                   </p>
                 </CardHeader>

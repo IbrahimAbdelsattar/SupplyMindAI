@@ -75,7 +75,7 @@ export default function AlertsPage() {
   );
 
   return (
-    <div className="flex h-screen overflow-hidden bg-gradient-to-br from-slate-50 via-white to-blue-50 dark:from-slate-950 dark:via-slate-900 dark:to-blue-950">
+    <div className="flex h-screen overflow-hidden bg-background">
       <DashboardSidebar />
 
       <div className="flex-1 flex flex-col overflow-hidden">
@@ -85,9 +85,9 @@ export default function AlertsPage() {
         />
 
         <main
-          className="flex-1 overflow-y-auto px-4 sm:px-6 lg:px-8 pb-8 pt-6"
+          className="flex-1 overflow-y-auto p-3 pb-24 sm:p-6 sm:pb-24"
           role="main"
-          aria-label="Alerts dashboard"
+          aria-label={t('alerts:title')}
         >
           {/* ── Quick Actions ── */}
           <motion.div
@@ -101,7 +101,7 @@ export default function AlertsPage() {
               variant="outline"
               onClick={refresh}
               className="gap-2"
-              aria-label="Refresh alerts"
+              aria-label={t('alerts:refresh')}
             >
               <RefreshCw className="w-4 h-4" aria-hidden="true" />
               {t('alerts:refresh', 'Refresh')}
@@ -127,7 +127,7 @@ export default function AlertsPage() {
                     {t('alerts:error', 'Failed to load alerts')}
                   </p>
                   <p className="text-xs text-rose-600/70 dark:text-rose-400/60 mt-0.5">
-                    Pull to refresh or try again later.
+                    {t('alerts:errorDesc')}
                   </p>
                 </div>
               </div>
@@ -155,11 +155,11 @@ export default function AlertsPage() {
                 <AlertList
                   alerts={stockoutAlerts}
                   isLoading={isLoading}
-                  title="Stockout Alerts"
-                  subtitle="Products with zero stock"
+                  title={t('alerts:sections.stockout.title')}
+                  subtitle={t('alerts:sections.stockout.subtitle')}
                   icon={<AlertTriangle className="w-4 h-4" aria-hidden="true" />}
-                  emptyMessage="No stockouts"
-                  emptySubtext="All products have stock available."
+                  emptyMessage={t('alerts:sections.stockout.empty')}
+                  emptySubtext={t('alerts:sections.stockout.emptyDesc')}
                   onAcknowledge={handleAcknowledge}
                   onDismiss={handleDismiss}
                   onSelect={handleSelect}
@@ -173,11 +173,11 @@ export default function AlertsPage() {
                 <AlertList
                   alerts={criticalStockAlerts}
                   isLoading={isLoading}
-                  title="Critical Stock Alerts"
-                  subtitle="Products at imminent risk"
+                  title={t('alerts:sections.critical_stock.title')}
+                  subtitle={t('alerts:sections.critical_stock.subtitle')}
                   icon={<AlertCircle className="w-4 h-4" aria-hidden="true" />}
-                  emptyMessage="No critical stock"
-                  emptySubtext="No products are at critical levels."
+                  emptyMessage={t('alerts:sections.critical_stock.empty')}
+                  emptySubtext={t('alerts:sections.critical_stock.emptyDesc')}
                   onAcknowledge={handleAcknowledge}
                   onDismiss={handleDismiss}
                   onSelect={handleSelect}
@@ -195,11 +195,11 @@ export default function AlertsPage() {
                 <AlertList
                   alerts={lowStockAlerts}
                   isLoading={isLoading}
-                  title="Low Stock Alerts"
-                  subtitle="Products below reorder threshold"
+                  title={t('alerts:sections.low_stock.title')}
+                  subtitle={t('alerts:sections.low_stock.subtitle')}
                   icon={<Package className="w-4 h-4" aria-hidden="true" />}
-                  emptyMessage="No low stock alerts"
-                  emptySubtext="All products are above reorder levels."
+                  emptyMessage={t('alerts:sections.low_stock.empty')}
+                  emptySubtext={t('alerts:sections.low_stock.emptyDesc')}
                   onAcknowledge={handleAcknowledge}
                   onDismiss={handleDismiss}
                   onSelect={handleSelect}
@@ -214,8 +214,8 @@ export default function AlertsPage() {
                   <AlertList
                     alerts={otherAlerts}
                     isLoading={isLoading}
-                    title="Other Alerts"
-                    subtitle="Additional notifications"
+                    title={t('alerts:sections.other.title')}
+                    subtitle={t('alerts:sections.other.subtitle')}
                     icon={
                       <AlertCircle className="w-4 h-4" aria-hidden="true" />
                     }

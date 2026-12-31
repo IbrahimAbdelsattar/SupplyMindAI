@@ -2,6 +2,8 @@ import { lazy, Suspense } from "react";
 import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { DirectionProvider } from "@radix-ui/react-direction";
+import { useTranslation } from "react-i18next";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 
@@ -81,11 +83,13 @@ const AppRoutes = () => (
 );
 
 const App = () => {
+  const { i18n } = useTranslation();
   console.log("[App] Initializing — frontend URL:", window.location.origin);
   console.log("[App] Backend API URL:", import.meta.env.VITE_API_URL || "/api/v1");
   console.log("[App] Router base:", import.meta.env.BASE_URL);
 
   return (
+    <DirectionProvider dir={i18n.dir()}>
     <ErrorBoundary>
       <AuthContextProvider>
         <QueryClientProvider client={queryClient}>
@@ -106,6 +110,7 @@ const App = () => {
         </QueryClientProvider>
       </AuthContextProvider>
     </ErrorBoundary>
+    </DirectionProvider>
   );
 };
 

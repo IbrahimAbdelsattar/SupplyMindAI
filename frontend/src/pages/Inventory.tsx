@@ -176,7 +176,7 @@ const Inventory = () => {
           subtitle={t('inventory:subtitle')} 
         />
 
-        <main className="flex-1 p-3 sm:p-6 space-y-4 sm:space-y-6 overflow-y-auto">
+        <main className="flex-1 p-3 pb-24 sm:p-6 sm:pb-24 space-y-4 sm:space-y-6 overflow-y-auto">
           <nav aria-label={t('bom:inventoryViews')} className="flex flex-wrap gap-2">
             <Button asChild variant={showRawMaterials ? 'outline' : 'default'} size="sm">
               <Link to="/inventory" aria-current={showRawMaterials ? undefined : 'page'}>{t('bom:finishedProducts')}</Link>

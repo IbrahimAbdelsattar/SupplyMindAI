@@ -82,7 +82,7 @@ export function ExecutiveTimeline({ events }: ExecutiveTimelineProps) {
                   <div className="flex items-center gap-2 min-w-0">
                     <span className="text-xs">{config.icon}</span>
                     <h4 className="text-xs font-semibold text-slate-900 dark:text-white truncate">
-                      {event.title}
+                      <bdi>{event.title}</bdi>
                     </h4>
                   </div>
                   <span className="flex-shrink-0 text-[10px] text-slate-400 dark:text-slate-500">
@@ -90,7 +90,7 @@ export function ExecutiveTimeline({ events }: ExecutiveTimelineProps) {
                   </span>
                 </div>
                 <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
-                  {event.description}
+                  <bdi>{event.description}</bdi>
                 </p>
               </div>
             </motion.div>

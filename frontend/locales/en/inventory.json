@@ -51,7 +51,13 @@
     "snapshotDate": "Snapshot Date",
     "noResults": "No items match your search.",
     "units": "units",
-    "days": "days"
+    "days": "days",
+    "products": "Products",
+    "itemCount": "{{count}} items",
+    "name": "Name",
+    "size": "Size",
+    "minPrice": "Min price",
+    "maxPrice": "Max price"
   },
   "stockChart": {
     "snapshotDate": "Snapshot Date",
@@ -112,11 +118,14 @@
       "status": "Status",
       "date": "Date",
       "createdBy": "Created By",
-      "actions": "Actions"
+      "actions": "Actions",
+      "loading": "Loading purchase orders...",
+      "emptyTitle": "No purchase orders"
     },
     "actions": {
       "approve": "Approve",
-      "receive": "Receive"
+      "receive": "Receive",
+      "completed": "Completed"
     },
     "toast": {
       "updated": "PO Updated",

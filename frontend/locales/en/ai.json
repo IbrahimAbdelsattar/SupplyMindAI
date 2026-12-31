@@ -1,6 +1,10 @@
 {
   "generate": "Generate AI Summary",
   "regenerate": "Regenerate Summary",
-  "notGenerated": "No AI summary has been generated yet for this section. Click below to analyze the data.",
-  "lastGenerated": "Last generated"
+  "notGenerated": "No summary yet. Generate one from your current data.",
+  "lastGenerated": "Last generated",
+  "generating": "Generating summary...",
+  "grounded": "From your data",
+  "unavailable": "The summary could not be generated. Run a forecast or generate insights first, then try again.",
+  "noInsights": "No insights generated yet"
 }

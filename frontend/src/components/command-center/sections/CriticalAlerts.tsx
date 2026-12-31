@@ -81,13 +81,13 @@ export function CriticalAlerts({
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, x: -20, transition: { duration: 0.2 } }}
               transition={{ duration: 0.4, ease: EASE, delay: i * 0.05 }}
-              className="neu-card p-4 hover:neu-lift"
+              className="neu-card p-4 neu-lift"
             >
               <div className="flex items-start justify-between gap-3 mb-3">
                 <div className="flex items-center gap-2 min-w-0">
                   <AlertBadge severity={alert.severity} />
                   <h4 className="text-sm font-semibold text-slate-900 dark:text-white truncate">
-                    {alert.title}
+                    <bdi>{alert.title}</bdi>
                   </h4>
                 </div>
                 <span className="text-[10px] text-slate-400 dark:text-slate-500 whitespace-nowrap">
@@ -96,7 +96,7 @@ export function CriticalAlerts({
               </div>
 
               <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed mb-3">
-                {alert.description}
+                <bdi>{alert.description}</bdi>
               </p>
 
               {/* Metric / Threshold */}
@@ -193,7 +193,7 @@ export function CriticalAlerts({
                           <div className="flex items-center gap-2 min-w-0">
                             <AlertBadge severity={alert.severity} />
                             <h4 className="text-xs font-medium text-slate-700 dark:text-slate-300 truncate">
-                              {alert.title}
+                              <bdi>{alert.title}</bdi>
                             </h4>
                           </div>
                           <span className="text-[10px] text-slate-400 dark:text-slate-500">
@@ -201,7 +201,7 @@ export function CriticalAlerts({
                           </span>
                         </div>
                         <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-1 truncate">
-                          {alert.description}
+                          <bdi>{alert.description}</bdi>
                         </p>
                         <div className="flex justify-end mt-2">
                           <ActionButton

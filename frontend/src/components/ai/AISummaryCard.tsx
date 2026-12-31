@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Sparkles, Loader2, RefreshCw } from 'lucide-react';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Sparkles, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ragQuery } from '@/lib/knowledgeApi';
 import { FormattedMessage } from './FormattedMessage';
@@ -83,7 +82,7 @@ export function AISummaryCard({
     } catch (err) {
       console.error(err);
       // Fallback message, but do not cache it in localStorage so the user can retry
-      setSummary('AI summary will appear after knowledge is indexed. Run forecasts or generate insights.');
+      setSummary(t('ai:unavailable'));
       setGrounded(false);
       setLastGenerated(null);
       setHasCachedValue(true); // set true in-memory to display the error, but localStorage remains clean
@@ -116,7 +115,7 @@ export function AISummaryCard({
         <h3 className="text-lg font-bold text-foreground flex items-center gap-2">
           {title}
           {grounded && (
-            <span className="text-xs font-semibold text-primary/80 bg-primary/10 px-2 py-0.5 rounded-md">Grounded</span>
+            <span className="text-xs font-semibold text-primary/80 bg-primary/10 px-2 py-0.5 rounded-md">{t('ai:grounded')}</span>
           )}
         </h3>
       </div>
@@ -138,7 +137,7 @@ export function AISummaryCard({
               >
                 <Sparkles className="w-5 h-5 drop-shadow-sm" />
               </motion.div>
-              Synthesizing Insights...
+              {t('ai:generating')}
             </div>
             
             <div className="space-y-3 w-full relative z-10 mt-2">
@@ -171,39 +170,12 @@ export function AISummaryCard({
             </div>
           </div>
         ) : (
-          <div className="flex flex-col items-center justify-center py-10 px-4 text-center space-y-6 neu-panel-inset rounded-2xl">
-            <motion.div 
-              className="w-16 h-16 rounded-3xl neu-panel flex items-center justify-center text-primary relative"
-              whileHover={{ scale: 1.1, rotate: 5 }}
-              whileTap={{ scale: 0.95 }}
-            >
-              <div className="absolute inset-0 rounded-3xl animate-ping opacity-20 bg-primary" />
-              <motion.div
-                animate={{ rotate: [0, 10, -10, 0] }}
-                transition={{ duration: 2, repeat: Infinity, ease: 'easeInOut' }}
-              >
-                <Sparkles className="w-8 h-8" />
-              </motion.div>
-            </motion.div>
-            <div className="max-w-md">
-              <p className="text-[15px] font-medium text-muted-foreground leading-relaxed">
-                {t('ai:notGenerated')}
-              </p>
-            </div>
-            <motion.button
-              onClick={handleGenerate}
-              className="group neu-panel active:neu-button-active text-primary font-bold rounded-xl px-6 py-3 flex items-center gap-2 transition-all duration-300"
-              whileHover={{ scale: 1.05, y: -2 }}
-              whileTap={{ scale: 0.95 }}
-            >
-              <motion.div
-                whileHover={{ rotate: 12, scale: 1.2 }}
-                transition={{ type: 'spring', stiffness: 400, damping: 20 }}
-              >
-                <Sparkles className="w-4 h-4" />
-              </motion.div>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <p className="text-sm text-muted-foreground leading-relaxed">{t('ai:notGenerated')}</p>
+            <Button onClick={handleGenerate} className="gap-2 shrink-0">
+              <Sparkles className="w-4 h-4" />
               {t('ai:generate')}
-            </motion.button>
+            </Button>
           </div>
         )}
       </div>

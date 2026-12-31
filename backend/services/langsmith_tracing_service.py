@@ -223,7 +223,7 @@ def _agent_list_without_data() -> list[dict[str, Any]]:
             "calls_last_24h": stats["calls"],
             "errors_last_24h": stats["errors"],
             "avg_latency_seconds": stats["latency"],
-            "first_seen": first_seen_dt.isoformat() + "Z",
-            "last_seen": last_seen_dt.isoformat() + "Z",
+            "first_seen": first_seen_dt.isoformat(),
+            "last_seen": last_seen_dt.isoformat(),
         })
     return agents

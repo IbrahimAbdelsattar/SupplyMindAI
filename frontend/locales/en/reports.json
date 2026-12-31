@@ -31,5 +31,94 @@
     "yearly": "yearly_strategic_report.csv",
     "forecast": "forecast_export.csv",
     "inventory": "inventory_recommendations.csv"
+  },
+  "overview": {
+    "title": "Overview",
+    "subtitle": "Key metrics across all reports",
+    "total": "Total reports",
+    "size": "Storage used",
+    "health": "Inventory health",
+    "issues": "Active issues"
+  },
+  "generator": {
+    "title": "Generate reports",
+    "subtitle": "Create fresh reports from live data",
+    "generate": "Generate",
+    "generateAll": "Generate all",
+    "allDone": "All reports generated.",
+    "done": "Report generated.",
+    "failed": "Could not generate the report. Please try again."
+  },
+  "types": {
+    "inventory_summary": {
+      "label": "Inventory summary",
+      "desc": "Current stock levels, coverage days, reorder recommendations"
+    },
+    "sales_performance": {
+      "label": "Sales performance",
+      "desc": "Revenue, units sold, daily demand trends by product"
+    },
+    "abc_analysis": {
+      "label": "ABC classification",
+      "desc": "Products classified by revenue into A, B, C tiers"
+    },
+    "purchase_analysis": {
+      "label": "Purchase analysis",
+      "desc": "Purchase volumes, spend, supplier breakdown"
+    },
+    "operations_overview": {
+      "label": "Operations overview",
+      "desc": "Consolidated KPIs across inventory, sales, procurement"
+    }
+  },
+  "executive": {
+    "title": "Executive summary",
+    "subtitle": "High-level performance snapshot",
+    "savings": "Potential savings",
+    "summary": "Summary:",
+    "strong": "Inventory health is strong at {{pct}}%.",
+    "attention": "Inventory health needs attention at {{pct}}%.",
+    "couldSave": "Optimization recommendations could save {{amount}}.",
+    "noSavings": "No cost savings opportunities identified.",
+    "critical": "Critical issues needing immediate attention: {{n}}.",
+    "review": "Issues to review: {{n}}.",
+    "normal": "Everything is within normal limits."
+  },
+  "insights": {
+    "title": "Key insights",
+    "subtitle": "AI-powered recommendations",
+    "new": "{{n}} new",
+    "empty": "No insights available yet",
+    "fallback": "Suggested action: adjust the order quantity.",
+    "save": "Save {{amount}}"
+  },
+  "filter": {
+    "all": "All",
+    "forecast": "Forecast",
+    "inventory": "Inventory",
+    "executive": "Executive",
+    "technical": "Technical",
+    "risk": "Risk",
+    "supply_chain": "Supply chain",
+    "custom": "Custom"
+  },
+  "recent": {
+    "title": "Recent reports",
+    "subtitle": "Reports available: {{n}}",
+    "filter": "Filter by report type",
+    "empty": "No reports generated yet",
+    "emptyDesc": "Generate your first report above",
+    "emptyType": "No reports of this type",
+    "previewDesc": "CSV preview, first 50 rows",
+    "delete": "Delete",
+    "deleting": "Deleting...",
+    "deleteTitle": "Delete report",
+    "deleteDesc": "This report will be deleted permanently.",
+    "error": "Error",
+    "success": "Done",
+    "emptyData": "This report has no data.",
+    "failed": "Something went wrong. Please try again.",
+    "downloaded": "Downloaded {{title}}.",
+    "deleted": "Report deleted."
   }
 }

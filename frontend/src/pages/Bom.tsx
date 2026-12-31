@@ -64,7 +64,7 @@ export default function Bom() {
       <DashboardSidebar />
       <div className="flex min-w-0 flex-1 flex-col">
         <DashboardHeader title={t('title')} subtitle={t('subtitle')} />
-        <main className="mx-auto w-full max-w-screen-2xl flex-1 space-y-4 px-3 pb-8 pt-3 sm:space-y-5 sm:px-6 sm:pt-6">
+        <main className="mx-auto w-full max-w-screen-2xl flex-1 space-y-4 px-3 pb-24 pt-3 sm:space-y-5 sm:px-6 sm:pt-6">
           <Card hoverLift={false} className="p-0">
             <CardHeader className="flex flex-col gap-3 space-y-0 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-6">
               <h2 className="text-lg font-semibold">{t('controls')}</h2>

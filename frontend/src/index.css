@@ -178,6 +178,37 @@
       inset -3px -3px 6px rgba(30,42,75,0.25);
   }
 
+  /* Shadow-only building blocks: size, padding and radius stay with the element. */
+  .neu-panel {
+    background-color: var(--neu-bg);
+    box-shadow:
+      6px 6px 10px rgba(163,177,198,0.40),
+      -6px -6px 10px rgba(255,255,255,0.75);
+  }
+  .dark .neu-panel {
+    box-shadow:
+      5px 5px 10px rgba(5,7,15,0.65),
+      -5px -5px 10px rgba(30,42,75,0.45);
+  }
+  .neu-panel-inset,
+  .neu-button-active {
+    background-color: var(--neu-bg);
+    box-shadow:
+      inset 4px 4px 6px rgba(163,177,198,0.30),
+      inset -4px -4px 6px rgba(255,255,255,0.65);
+  }
+  .dark .neu-panel-inset,
+  .dark .neu-button-active {
+    box-shadow:
+      inset 4px 4px 8px rgba(0,0,0,0.55),
+      inset -4px -4px 8px rgba(30,42,75,0.30);
+  }
+
+  /* The dark destructive color is a button fill; as text it is too dim to read. */
+  .dark .text-destructive {
+    color: hsl(0 84% 70%);
+  }
+
   .neu-glow {
     background: linear-gradient(135deg, hsl(var(--primary)), hsl(var(--secondary)));
     color: hsl(var(--primary-foreground));
@@ -217,6 +248,11 @@
   @media (hover: hover) {
     .neu-lift:hover {
       transform: translateY(-2px);
+      box-shadow:
+        8px 8px 16px rgba(163,177,198,0.50),
+        -8px -8px 16px rgba(255,255,255,0.85);
+    }
+    .dark .neu-lift:hover {
       box-shadow:
         8px 8px 16px rgba(5,7,15,0.55),
         -8px -8px 16px rgba(30,42,75,0.35);

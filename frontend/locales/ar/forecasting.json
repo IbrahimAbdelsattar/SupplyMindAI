@@ -47,5 +47,12 @@
     "csv": "تصدير CSV",
     "filename": "forecast_export.csv",
     "csvHeader": "التاريخ,الفعلي,المتوقع,الحد الأدنى,الحد الأعلى"
+  },
+  "trend": {
+    "stable": "مستقر",
+    "increasing": "متزايد",
+    "decreasing": "متناقص",
+    "up": "صاعد",
+    "down": "هابط"
   }
 }

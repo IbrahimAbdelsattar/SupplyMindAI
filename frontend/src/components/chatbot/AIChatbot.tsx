@@ -201,13 +201,14 @@ export const AIChatbot = () => {
   return (
     <>
       <motion.button
-        initial={{ scale: 0 }}
-        animate={{ scale: 1 }}
-        transition={{ delay: 0.5, type: 'spring' }}
+        initial={{ opacity: 0, scale: 0.95 }}
+        animate={{ opacity: 1, scale: 1 }}
+        transition={{ delay: 0.3, duration: 0.2 }}
+        aria-label={t('chatbot:open')}
         onClick={() => setIsOpen(true)}
         className={cn(
           'fixed bottom-4 right-4 rtl:right-auto rtl:left-4 sm:bottom-6 sm:right-6 rtl:sm:right-auto rtl:sm:left-6 w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-primary text-primary-foreground flex items-center justify-center z-50',
-          'hover:scale-110 transition-transform duration-200',
+          'shadow-lg active:scale-95 [@media(hover:hover)]:hover:scale-105 transition-transform duration-200',
           isOpen && 'hidden'
         )}
       >
@@ -237,7 +238,7 @@ export const AIChatbot = () => {
                   <p className="text-xs text-muted-foreground">{t('chatbot:header.subtitle')}</p>
                 </div>
               </div>
-              <Button variant="ghost" size="icon" onClick={() => setIsOpen(false)}>
+              <Button variant="ghost" size="icon" onClick={() => setIsOpen(false)} aria-label={t('chatbot:close')}>
                 <X className="w-5 h-5" />
               </Button>
             </div>
@@ -351,7 +352,7 @@ export const AIChatbot = () => {
                   className="flex-1"
                   disabled={isBusy}
                 />
-                <Button type="submit" size="icon" disabled={!input.trim() || isBusy}>
+                <Button type="submit" size="icon" disabled={!input.trim() || isBusy} aria-label={t('chatbot:send')}>
                   <Send className="w-4 h-4" />
                 </Button>
               </form>

@@ -53,7 +53,7 @@ const DashboardInner = () => {
           animate="show"
           className="flex-1 p-4 sm:p-6 max-w-[1600px] mx-auto w-full min-w-0"
         >
-          <motion.div variants={itemVariants} className="pb-12">
+          <motion.div variants={itemVariants} className="pb-20">
             <ErrorBoundary
               fallback={
                 <div className="neu-panel rounded-3xl p-6">

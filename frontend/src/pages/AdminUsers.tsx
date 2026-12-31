@@ -30,6 +30,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { DashboardSidebar } from '@/components/dashboard/DashboardSidebar';
+import { formatDate } from '@/lib/dateFormat';
 import { DashboardHeader } from '@/components/dashboard/DashboardHeader';
 import {
   Dialog,
@@ -237,16 +238,6 @@ export default function AdminUsers() {
     setFormOpen(true);
   };
 
-  const formatDate = (d: string) => {
-    return new Date(d).toLocaleDateString(undefined, {
-      year: 'numeric',
-      month: 'short',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-  };
-
   const totalUsers = users.length;
   const activeUsers = users.filter(u => u.is_active).length;
   const adminUsers = users.filter(u => u.role === 'admin').length;
@@ -259,12 +250,12 @@ export default function AdminUsers() {
       <div className="flex-1 flex flex-col min-w-0">
         <DashboardHeader title={t('title')} subtitle={t('subtitle')} />
 
-        <main className="flex-1 p-3 sm:p-6 space-y-5 sm:space-y-6 overflow-y-auto">
+        <main className="flex-1 p-3 pb-24 sm:p-6 sm:pb-24 space-y-5 sm:space-y-6 overflow-y-auto">
           {/* Header Action Row */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
               <h2 className="text-xl font-bold tracking-tight text-foreground">
-                {t('table.header.title', 'User Directory')}
+                {t('table.directory')}
               </h2>
               <p className="text-xs text-muted-foreground">
                 {t('table.userCount', { count: totalUsers })}
@@ -288,7 +279,7 @@ export default function AdminUsers() {
                 <Users className="w-5 h-5 text-primary" />
               </div>
               <div>
-                <p className="text-[10px] text-muted-foreground uppercase font-semibold">Total Accounts</p>
+                <p className="text-xs text-muted-foreground font-semibold">{t('stats.total')}</p>
                 <h3 className="text-lg font-bold">{totalUsers}</h3>
               </div>
             </motion.div>
@@ -303,7 +294,7 @@ export default function AdminUsers() {
                 <UserCheck className="w-5 h-5 text-green-500" />
               </div>
               <div>
-                <p className="text-[10px] text-muted-foreground uppercase font-semibold">Active Users</p>
+                <p className="text-xs text-muted-foreground font-semibold">{t('stats.active')}</p>
                 <h3 className="text-lg font-bold">{activeUsers}</h3>
               </div>
             </motion.div>
@@ -318,7 +309,7 @@ export default function AdminUsers() {
                 <ShieldCheck className="w-5 h-5 text-amber-500" />
               </div>
               <div>
-                <p className="text-[10px] text-muted-foreground uppercase font-semibold">Admin Roles</p>
+                <p className="text-xs text-muted-foreground font-semibold">{t('stats.admins')}</p>
                 <h3 className="text-lg font-bold">{adminUsers}</h3>
               </div>
             </motion.div>
@@ -333,7 +324,7 @@ export default function AdminUsers() {
                 <UserX className="w-5 h-5 text-red-500" />
               </div>
               <div>
-                <p className="text-[10px] text-muted-foreground uppercase font-semibold">Deactivated</p>
+                <p className="text-xs text-muted-foreground font-semibold">{t('stats.deactivated')}</p>
                 <h3 className="text-lg font-bold">{inactiveUsers}</h3>
               </div>
             </motion.div>
@@ -350,30 +341,30 @@ export default function AdminUsers() {
               <p className="text-muted-foreground">{t('table.empty')}</p>
             </div>
           ) : (
-            <div className="neu-card rounded-2xl overflow-hidden border border-border/50 bg-card">
+            <div className="neu-card p-0 rounded-2xl overflow-hidden border border-border/50 bg-card">
               <div className="overflow-x-auto">
                 <table className="w-full">
                   <thead>
                     <tr className="border-b bg-muted/20">
-                      <th className="px-4 py-3.5 text-left text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                      <th className="px-4 py-3.5 text-start text-xs font-semibold text-muted-foreground uppercase tracking-wider">
                         {t('table.header.name')}
                       </th>
-                      <th className="px-4 py-3.5 text-left text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                      <th className="px-4 py-3.5 text-start text-xs font-semibold text-muted-foreground uppercase tracking-wider">
                         {t('table.header.email')}
                       </th>
-                      <th className="px-4 py-3.5 text-left text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                        Department
+                      <th className="px-4 py-3.5 text-start text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                        {t('dialog.departmentLabel')}
                       </th>
-                      <th className="px-4 py-3.5 text-left text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                      <th className="px-4 py-3.5 text-start text-xs font-semibold text-muted-foreground uppercase tracking-wider">
                         {t('table.header.role')}
                       </th>
-                      <th className="px-4 py-3.5 text-left text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                      <th className="px-4 py-3.5 text-start text-xs font-semibold text-muted-foreground uppercase tracking-wider">
                         {t('table.header.status')}
                       </th>
-                      <th className="px-4 py-3.5 text-left text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                      <th className="px-4 py-3.5 text-start text-xs font-semibold text-muted-foreground uppercase tracking-wider">
                         {t('table.header.lastLogin')}
                       </th>
-                      <th className="px-4 py-3.5 text-right text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                      <th className="px-4 py-3.5 text-end text-xs font-semibold text-muted-foreground uppercase tracking-wider">
                         {t('table.header.actions')}
                       </th>
                     </tr>
@@ -406,7 +397,7 @@ export default function AdminUsers() {
                             variant={user.is_active ? 'secondary' : 'destructive'}
                             className={cn(
                               user.is_active 
-                                ? 'bg-green-500/10 text-green-500 hover:bg-green-500/15 border-green-500/20' 
+                                ? 'bg-green-500/10 text-green-700 dark:text-green-400 hover:bg-green-500/15 border-green-500/20' 
                                 : 'bg-red-500/10 text-red-500 hover:bg-red-500/15 border-red-500/20'
                             )}
                           >
@@ -414,24 +405,24 @@ export default function AdminUsers() {
                           </Badge>
                         </td>
                         <td className="px-4 py-3">
-                          <span className="text-sm text-muted-foreground">
-                            {user.updated_at ? formatDate(user.updated_at) : '—'}
+                          <span className="text-sm text-muted-foreground whitespace-nowrap">
+                            {user.updated_at ? formatDate(user.updated_at, true) : '—'}
                           </span>
                         </td>
-                        <td className="px-4 py-3 text-right">
+                        <td className="px-4 py-3 text-end">
                           <DropdownMenu>
                             <DropdownMenuTrigger asChild>
-                              <Button variant="ghost" size="icon" className="h-8 w-8 hover:bg-muted">
+                              <Button variant="ghost" size="icon" className="h-8 w-8 hover:bg-muted" aria-label={t('table.actionsFor', { name: user.name })}>
                                 <MoreHorizontal className="w-4 h-4" />
                               </Button>
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end" className="w-44">
                               <DropdownMenuItem onClick={() => openEdit(user)}>
-                                <Pencil className="w-4 h-4 mr-2" />
+                                <Pencil className="w-4 h-4 me-2" />
                                 {t('dialog.editTitle')}
                               </DropdownMenuItem>
                               <DropdownMenuItem onClick={() => handleResetPassword(user)}>
-                                <KeyRound className="w-4 h-4 mr-2" />
+                                <KeyRound className="w-4 h-4 me-2" />
                                 {t('password.resetButton')}
                               </DropdownMenuItem>
                               <DropdownMenuSeparator />
@@ -441,8 +432,8 @@ export default function AdminUsers() {
                                   className="text-warning focus:text-warning"
                                   disabled={user.id === currentUser?.id}
                                 >
-                                  <Trash2 className="w-4 h-4 mr-2" />
-                                  Deactivate User
+                                  <Trash2 className="w-4 h-4 me-2" />
+                                  {t('confirm.deactivateTitle')}
                                 </DropdownMenuItem>
                               ) : (
                                 <DropdownMenuItem
@@ -450,8 +441,8 @@ export default function AdminUsers() {
                                   className="text-green-500 focus:text-green-500"
                                   disabled={user.id === currentUser?.id}
                                 >
-                                  <Check className="w-4 h-4 mr-2" />
-                                  Activate User
+                                  <Check className="w-4 h-4 me-2" />
+                                  {t('confirm.activateTitle')}
                                 </DropdownMenuItem>
                               )}
                               <DropdownMenuItem
@@ -459,7 +450,7 @@ export default function AdminUsers() {
                                 className="text-destructive focus:text-destructive"
                                 disabled={user.id === currentUser?.id}
                               >
-                                <Trash2 className="w-4 h-4 mr-2" />
+                                <Trash2 className="w-4 h-4 me-2" />
                                 Delete User
                               </DropdownMenuItem>
                             </DropdownMenuContent>

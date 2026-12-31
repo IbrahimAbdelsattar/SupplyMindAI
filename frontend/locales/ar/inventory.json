@@ -59,7 +59,13 @@
     "snapshotDate": "تاريخ اللقطة",
     "noResults": "لا توجد عناصر تطابق بحثك.",
     "units": "وحدات",
-    "days": "أيام"
+    "days": "أيام",
+    "products": "المنتجات",
+    "itemCount": "{{count}} عنصر",
+    "name": "الاسم",
+    "size": "الحجم",
+    "minPrice": "أقل سعر",
+    "maxPrice": "أعلى سعر"
   },
   "badges": {
     "healthy": "سليم",
@@ -112,11 +118,14 @@
       "status": "الحالة",
       "date": "التاريخ",
       "createdBy": "أنشأه",
-      "actions": "الإجراءات"
+      "actions": "الإجراءات",
+      "loading": "جارٍ تحميل أوامر الشراء...",
+      "emptyTitle": "لا توجد أوامر شراء"
     },
     "actions": {
       "approve": "موافقة",
-      "receive": "استلام"
+      "receive": "استلام",
+      "completed": "مكتمل"
     },
     "toast": {
       "updated": "تم تحديث أمر الشراء",

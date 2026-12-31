@@ -29,7 +29,9 @@ export default function ChatBot({ focusedItem }: ChatBotProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    scrollRef.current?.scrollIntoView({ behavior: "smooth" });
+    // Scroll the message list itself: scrollIntoView would also move the page.
+    const viewport = scrollRef.current?.closest("[data-radix-scroll-area-viewport]");
+    viewport?.scrollTo({ top: viewport.scrollHeight, behavior: "smooth" });
   }, [messages, typing]);
 
   const send = async () => {
@@ -120,6 +122,7 @@ export default function ChatBot({ focusedItem }: ChatBotProps) {
           size="icon"
           onClick={send}
           disabled={typing}
+          aria-label={t("chatbot:send")}
         >
           <Send className="h-4 w-4" />
         </Button>
