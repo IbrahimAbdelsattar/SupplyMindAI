@@ -37,7 +37,6 @@ class LLMCallRecord:
 # Pricing table (USD per 1M tokens) — update as providers change pricing
 # ---------------------------------------------------------------------------
 _PRICING: dict[str, dict[str, float]] = {
-    "nvidia/nemotron-3-super-120b-a12b:free": {"input": 0.0, "output": 0.0},
     "openai/gpt-4o": {"input": 2.50, "output": 10.00},
     "openai/gpt-4o-mini": {"input": 0.15, "output": 0.60},
     "anthropic/claude-3.5-sonnet": {"input": 3.00, "output": 15.00},
@@ -46,6 +45,8 @@ _PRICING: dict[str, dict[str, float]] = {
 
 def _estimate_cost(model: str, input_tokens: int, output_tokens: int) -> float | None:
     """Estimate cost in USD. Returns None if pricing unknown."""
+    if model.endswith(":free"):
+        return 0.0
     pricing = _PRICING.get(model)
     if pricing is None:
         return None
@@ -209,7 +210,7 @@ def monitor_llm_call(feature: str, model: str = "unknown", provider: str = "omni
     """Context manager that records LLM call metrics on exit.
 
     Usage:
-        with monitor_llm_call("ai_insights", "nvidia/nemotron-3-super-120b-a12b:free", "omniroute") as ctx:
+        with monitor_llm_call("ai_insights", "google/gemma-4-31b-it:free", "omniroute") as ctx:
             response = llm.invoke(messages)
             # Optional: extract token counts after the call
             ctx["record_tokens"](response)
@@ -221,16 +222,21 @@ def monitor_llm_call(feature: str, model: str = "unknown", provider: str = "omni
         except Exception:
             provider = "omniroute"
     start = time.monotonic()
-    ctx = {"success": True, "error": None, "input_tokens": 0, "output_tokens": 0, "context_length": 0, "response_length": 0}
+    ctx = {"success": True, "error": None, "input_tokens": 0, "output_tokens": 0, "context_length": 0, "response_length": 0, "model": model}
 
     def record_tokens(response, input_len: int = 0, output_len: int = 0):
-        """Extract token counts from a LangChain response object."""
-        if hasattr(response, "usage_metadata"):
-            usage = response.usage_metadata or {}
-            ctx["input_tokens"] = usage.get("input_tokens", 0)
-            ctx["output_tokens"] = usage.get("output_tokens", 0)
+        """Take token counts, and the model that really answered, from a LangChain response.
+
+        Call it inside the `with` block. Lengths are in characters; where the provider sends
+        no counts, as most do while streaming, tokens are estimated from them.
+        """
+        usage = getattr(response, "usage_metadata", None) or {}
+        ctx["input_tokens"] = usage.get("input_tokens") or -(-input_len // 4)
+        ctx["output_tokens"] = usage.get("output_tokens") or -(-output_len // 4)
         ctx["context_length"] = input_len
         ctx["response_length"] = output_len
+        metadata = getattr(response, "response_metadata", None) or {}
+        ctx["model"] = metadata.get("model_name") or ctx["model"]
 
     ctx["record_tokens"] = record_tokens
 
@@ -244,7 +250,7 @@ def monitor_llm_call(feature: str, model: str = "unknown", provider: str = "omni
         elapsed_ms = (time.monotonic() - start) * 1000
         llm_monitor.record_call(
             feature=feature,
-            model=model,
+            model=ctx["model"],
             provider=provider,
             latency_ms=elapsed_ms,
             input_tokens=ctx["input_tokens"],

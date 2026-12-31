@@ -3,42 +3,49 @@ from __future__ import annotations
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import StreamingResponse
 
 from backend.dependencies import require_permission
 from backend.auth.rbac import Permission
-from backend.schemas.insights import InsightsGeneratePayload, ChatPayload
+from backend.globals import STORE
+from backend.llm.errors import ERROR_MESSAGES, error_code
+from backend.llm.sse import sse_response
+from backend.schemas.insights import InsightsGeneratePayload
+from backend.services.insight_service import generate_insights, stream_insights
 
 LOGGER = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/v1/insights", tags=["insights"])
 
 
+def _known_product(product_id: str) -> None:
+    products = STORE.products()
+    if products.empty or product_id not in set(products["product_id"].astype(str)):
+        raise HTTPException(status_code=404, detail="Product not found")
+
+
 @router.post("/generate")
 def insights_generate(
     payload: InsightsGeneratePayload,
-    user: dict = Depends(require_permission(Permission.GENERATE_INSIGHTS)),
+    user=Depends(require_permission(Permission.GENERATE_INSIGHTS)),
 ):
-    """Generate AI insights for a product using ML feature extraction (SHAP) + LLM reasoning."""
+    """AI insights for a product, written from its sales and stock figures."""
+    _known_product(payload.product_id)
     try:
-        from backend.services.insight_service import generate_insights
-
-        return generate_insights(payload.product_id)
+        return generate_insights(payload.product_id, user_id=user.id, language=payload.language)
     except Exception as exc:
         LOGGER.error("Insight generation failed for %s: %s", payload.product_id, exc)
-        raise HTTPException(status_code=500, detail=str(exc))
+        code = error_code(exc)
+        raise HTTPException(status_code=503 if code == "unavailable" else 502, detail=ERROR_MESSAGES[code]) from exc
 
 
 @router.post("/generate/stream")
-async def insights_generate_stream(
+def insights_generate_stream(
     payload: InsightsGeneratePayload,
-    user: dict = Depends(require_permission(Permission.GENERATE_INSIGHTS)),
+    user=Depends(require_permission(Permission.GENERATE_INSIGHTS)),
 ):
-    """Stream AI insights generation as SSE events (reduces perceived latency)."""
-    from backend.services.streaming import stream_insights
-
-    generator = stream_insights(payload.product_id)
-    return StreamingResponse(generator, media_type="text/event-stream")
+    """The same insights as SSE events, so the text shows while it is written."""
+    _known_product(payload.product_id)
+    return sse_response(stream_insights(payload.product_id, user_id=user.id, language=payload.language))
 
 
 # ---------------------------------------------------------------------------

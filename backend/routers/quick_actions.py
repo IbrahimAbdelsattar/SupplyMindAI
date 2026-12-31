@@ -5,6 +5,9 @@ from fastapi import APIRouter, Depends, HTTPException
 from backend.auth.rbac import Permission
 from backend.dependencies import require_permission
 from backend.globals import STORE, load_ml_model
+from backend.knowledge import hooks
+from backend.knowledge.config import get_knowledge_settings
+from backend.knowledge.indexing import index_inventory
 from backend.routers.system import _generate_all_reports
 
 LOGGER = logging.getLogger(__name__)
@@ -32,52 +35,28 @@ def run_forecast(user: dict = Depends(require_permission(Permission.MANAGE_MLOPS
 
 @router.post("/inventory/snapshot")
 def inventory_snapshot(user: dict = Depends(require_permission(Permission.MANAGE_INVENTORY))):
-    """Refresh real-time inventory positions by clearing cache and rebuild knowledge documents."""
+    """Reload stock from the data files and update what the assistants know about it."""
     try:
-        LOGGER.info("Refreshing inventory snapshot...")
         STORE._cache.clear()
-        
-        # Re-build inventory knowledge documents for all products to reflect new snapshot
-        from backend.knowledge.builder import build_and_ingest_inventory_knowledge
-        from backend.inventory.knowledge_builder import build_inventory_knowledge_document
-        
-        products = STORE.products()
-        count = 0
-        for _, row in products.iterrows():
-            pid = str(row["product_id"])
-            doc = build_inventory_knowledge_document(pid)
-            if doc:
-                build_and_ingest_inventory_knowledge(
-                    product_id=doc.product_id,
-                    product_name=doc.product_name,
-                    warehouse=doc.warehouse_id or "Cairo",
-                    current_stock=doc.current_stock,
-                    forecast_demand=doc.forecast_demand,
-                    safety_stock=doc.safety_stock,
-                    reorder_point=doc.reorder_point,
-                    eoq=doc.eoq,
-                    supplier=doc.supplier_id or "ABC Trading",
-                    lead_time_days=int(doc.lead_time_days),
-                    inventory_status=doc.inventory_status,
-                    recommendation=doc.recommendation,
-                    reason=doc.reason,
-                    confidence_pct=int(doc.confidence * 100),
-                    category=doc.category
-                )
-                count += 1
-        
-        LOGGER.info(f"Inventory snapshot completed. Rebuilt knowledge for {count} products.")
-        return {"status": "success", "message": f"Inventory snapshot refreshed. Rebuilt knowledge for {count} products."}
+        products = len(STORE.products())
+        counts = index_inventory() if get_knowledge_settings().indexing_enabled else None
     except Exception as exc:
-        LOGGER.error(f"Inventory snapshot failed: {exc}", exc_info=True)
-        raise HTTPException(status_code=500, detail=str(exc))
+        LOGGER.error("Inventory snapshot failed: %s", exc, exc_info=True)
+        raise HTTPException(status_code=500, detail="Could not refresh the inventory snapshot.") from exc
+
+    message = f"Stock reloaded for {products} products."
+    if counts and counts["failed"]:
+        message += f" The assistant's knowledge could not be updated for {counts['failed']} of them."
+    elif counts:
+        message += f" The assistant's knowledge is up to date ({counts['indexed']} changed)."
+    return {"status": "success", "message": message, "products": products, "knowledge": counts}
 
 @router.post("/reports/generate")
 def generate_reports(user: dict = Depends(require_permission(Permission.GENERATE_REPORTS))):
     """Generate all standard CSV reports."""
     try:
         LOGGER.info("Generating standard CSV reports via Quick Action...")
-        reports = _generate_all_reports()
+        reports = _generate_all_reports(user.id)
         if not reports:
             raise HTTPException(status_code=500, detail="No reports generated — check data availability")
         LOGGER.info(f"Generated {len(reports)} reports successfully.")
@@ -102,6 +81,7 @@ def sync_data(user: dict = Depends(require_permission(Permission.MANAGE_DATA))):
         
         # Verify model loading
         load_ml_model()
+        hooks.on_data_reloaded()
         LOGGER.info("Data sync completed successfully.")
         return {"status": "success", "message": "Data synchronized successfully."}
     except Exception as exc:

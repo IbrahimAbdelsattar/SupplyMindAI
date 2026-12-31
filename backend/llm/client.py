@@ -2,20 +2,35 @@ from __future__ import annotations
 
 import os
 import logging
+from langchain_core.runnables import Runnable
 from langchain_openai import ChatOpenAI
 
 LOGGER = logging.getLogger(__name__)
 
-# Primary model — fast, cheap, widely available on OmniRoute / OpenRouter
-DEFAULT_MODEL = "nvidia/nemotron-3-super-120b-a12b:free"
+# Used when LLM_MODEL is not set. Free models come and go: check https://openrouter.ai/models
+# when answers start coming from a fallback (GET /api/v1/insights/monitor/recent shows it).
+DEFAULT_MODEL = "google/gemma-4-31b-it:free"
 OMNIROUTE_DEFAULT_BASE_URL = "https://omniroute.wajehni-ai.space/v1"
 
-# Ordered fallback chain for OmniRoute / OpenRouter models
+# Tried in order when a call to the main model fails. Set LLM_FALLBACK_MODELS (comma
+# separated, may be empty) to choose your own. These names only exist on OpenRouter-style
+# gateways, so other providers get no fallback unless one is configured.
 FALLBACK_MODELS = [
-    "qwen/qwen-2.5-7b-instruct",
-    "meta-llama/llama-3-8b-instruct:free",
-    "google/gemma-2-9b-it:free",
+    "nvidia/nemotron-3-ultra-550b-a55b:free",
+    "z-ai/glm-5.3:free",
+    "nvidia/nemotron-3.5-lightning:free",
 ]
+
+
+def fallback_models(model: str, base_url: str | None) -> list[str]:
+    configured = os.getenv("LLM_FALLBACK_MODELS")
+    if configured is not None:
+        names = [name.strip() for name in configured.split(",")]
+    elif any(host in (base_url or "") for host in ("omniroute", "20128", "openrouter.ai")):
+        names = FALLBACK_MODELS
+    else:
+        names = []
+    return [name for name in names if name and name != model]
 
 
 def _resolve_key() -> str | None:
@@ -33,8 +48,7 @@ def _resolve_key() -> str | None:
         if key:
             key_str = key.strip()
             if key_str:
-                masked = key_str[:8] + "..." + key_str[-4:] if len(key_str) > 12 else "..."
-                LOGGER.info("Resolved LLM API key from environment variable '%s': %s", var, masked)
+                LOGGER.info("Resolved LLM API key from environment variable '%s'", var)
                 return key_str
 
     # If OmniRoute is the configured/default provider, allow fallback key so calls to proxy don't fail validation
@@ -86,10 +100,6 @@ def _omniroute_headers() -> dict[str, str]:
     }
 
 
-def _openrouter_headers() -> dict[str, str]:
-    return _omniroute_headers()
-
-
 def get_active_provider() -> str:
     """Returns the resolved active LLM provider (e.g. 'omniroute', 'openrouter', 'nvidia', 'openai')."""
     key = _resolve_key()
@@ -97,58 +107,59 @@ def get_active_provider() -> str:
     return provider
 
 
-def _safe_create_chat_openai(
+def build_chat_model(
+    *,
     model: str,
     api_key: str,
     base_url: str | None,
     temperature: float,
-    extra_headers: dict,
+    max_tokens: int,
     timeout: float,
-    max_retries: int,
-    max_tokens: int = 4096,
-) -> ChatOpenAI:
-    """Instantiate ChatOpenAI using the correct parameter signature for the installed SDK version."""
-    try:
+    max_retries: int | None = None,
+) -> Runnable:
+    """A chat model that moves on to the next fallback model when a call fails.
+
+    Streaming falls back too, as long as the failure comes before the first token.
+    """
+    headers = {}
+    if any(host in (base_url or "") for host in ("omniroute", "20128", "openrouter.ai")):
+        headers = _omniroute_headers()
+    if base_url:
+        # Some gateways ignore the key LangChain sends when base_url is overridden.
+        headers["Authorization"] = f"Bearer {api_key}"
+
+    others = fallback_models(model, base_url)
+    if max_retries is None:
+        # With other models to turn to, repeating a failing call only keeps the user waiting.
+        max_retries = 1 if others else 3
+
+    def create(name: str) -> ChatOpenAI:
         return ChatOpenAI(
-            model=model,
+            model=name,
             api_key=api_key,
             base_url=base_url or None,
             temperature=temperature,
             max_tokens=max_tokens,
-            default_headers=extra_headers or None,
+            default_headers=headers or None,
             max_retries=max_retries,
             timeout=timeout,
         )
-    except TypeError:
-        try:
-            return ChatOpenAI(
-                model=model,
-                api_key=api_key,
-                base_url=base_url or None,
-                temperature=temperature,
-                max_tokens=max_tokens,
-                default_headers=extra_headers or None,
-                max_retries=max_retries,
-                request_timeout=timeout,
-            )
-        except TypeError:
-            return ChatOpenAI(
-                model=model,
-                api_key=api_key,
-                base_url=base_url or None,
-                temperature=temperature,
-                max_tokens=max_tokens,
-                default_headers=extra_headers or None,
-                max_retries=max_retries,
-            )
+
+    main = create(model)
+    return main.with_fallbacks([create(name) for name in others]) if others else main
+
+
+def configured_retries(*names: str) -> int | None:
+    """The first of these environment variables that is set, as a number of retries."""
+    return next((int(os.environ[name]) for name in names if os.getenv(name)), None)
 
 
 from functools import lru_cache
 
 @lru_cache(maxsize=8)
-def get_llm(temperature: float = 0.1, max_tokens: int = 1024) -> ChatOpenAI | None:
+def get_llm(temperature: float = 0.1, max_tokens: int = 1024) -> Runnable | None:
     """
-    Unified client factory. Returns a ChatOpenAI instance or None.
+    Unified client factory. Returns a chat model or None.
     Auto-detects provider, model, base_url and configuration, applying fallbacks.
     """
     from dotenv import load_dotenv
@@ -181,49 +192,19 @@ def get_llm(temperature: float = 0.1, max_tokens: int = 1024) -> ChatOpenAI | No
     if model and model.startswith("LLM_MODEL="):
         model = model.replace("LLM_MODEL=", "").strip()
 
-    extra_headers = {}
-    if base_url and ("omniroute" in base_url or "20128" in base_url):
-        extra_headers = _omniroute_headers()
-        if key:
-            extra_headers["Authorization"] = f"Bearer {key}"
-    elif base_url and "openrouter.ai" in base_url:
-        extra_headers = _openrouter_headers()
-        # OpenRouter requires an explicit Authorization header. LangChain's ChatOpenAI
-        # does NOT reliably send the api_key as Authorization when base_url is overridden,
-        # so we must set it manually in default_headers to avoid 401 errors.
-        if key:
-            extra_headers["Authorization"] = f"Bearer {key}"
-    elif key and ("localhost" in (base_url or "") or "127.0.0.1" in (base_url or "")):
-        extra_headers["Authorization"] = f"Bearer {key}"
-    
-    timeout = float(os.getenv("LLM_TIMEOUT", "30.0"))
-    max_retries = int(os.getenv("LLM_MAX_RETRIES", "3"))
-
-    # Try instantiating with resolved config, then fallbacks
-    candidate_models = [model] + [m for m in FALLBACK_MODELS if m != model]
-    LOGGER.info("LLM candidate models (in order): %s", candidate_models)
-    
-    for m in candidate_models:
-        if not m:
-            continue
-        try:
-            LOGGER.info("Attempting to initialize ChatOpenAI with model: %s", m)
-            client = _safe_create_chat_openai(
-                model=m,
-                api_key=key,
-                base_url=base_url,
-                temperature=temperature,
-                extra_headers=extra_headers,
-                timeout=timeout,
-                max_retries=max_retries,
-                max_tokens=max_tokens,
-            )
-            return client
-        except Exception as exc:
-            LOGGER.warning("Failed to initialize ChatOpenAI with model %s: %s. Trying fallback model...", m, exc)
-      
-    LOGGER.error("All ChatOpenAI models failed to initialize. Returning None.")
-    return None
+    try:
+        return build_chat_model(
+            model=model,
+            api_key=key,
+            base_url=base_url,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            timeout=float(os.getenv("LLM_TIMEOUT", "30.0")),
+            max_retries=configured_retries("LLM_MAX_RETRIES"),
+        )
+    except Exception as exc:
+        LOGGER.error("Could not create the LLM client for %s: %s", model, exc)
+        return None
 
 
 @lru_cache(maxsize=1)

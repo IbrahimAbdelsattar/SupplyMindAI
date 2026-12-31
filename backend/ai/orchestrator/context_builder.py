@@ -19,6 +19,9 @@ class ContextBuilder:
         "report": ["report"],
     }
 
+    # Documents about a product carry its ID; these agents must not get them
+    _agents_without_business_data = frozenset({"customer_support", "documentation"})
+
     # Agents allowed to see live CSV-backed operational metrics
     _agents_with_operational_snapshot = frozenset({
         "inventory",
@@ -55,6 +58,9 @@ class ContextBuilder:
             )
             all_hits.extend(hits)
 
+        if agent_type in cls._agents_without_business_data:
+            all_hits = [hit for hit in all_hits if not (hit.get("metadata") or {}).get("product_id")]
+
         # Sort combined results by similarity score
         all_hits = sorted(all_hits, key=lambda x: x.get("similarity", 0), reverse=True)[:match_count]
 
@@ -63,11 +69,9 @@ class ContextBuilder:
 
         parts = []
         for i, hit in enumerate(all_hits, 1):
-            parts.append(
-                f"[{i}] {hit.get('title')} (type={hit.get('source_type')}, "
-                f"similarity={hit.get('similarity', 0):.2f})\n{hit.get('content', '')[:1000]}"
-            )
-        
+            updated = str(hit.get("updated_at") or "")[:10]
+            parts.append(f"[{i}] {hit.get('title')} (updated {updated or 'unknown'})\n{hit.get('content', '')}")
+
         return "\n\n---\n\n".join(parts), all_hits
 
     @classmethod

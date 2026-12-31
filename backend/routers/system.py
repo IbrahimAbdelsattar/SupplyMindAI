@@ -16,6 +16,8 @@ from fastapi.responses import FileResponse, StreamingResponse
 from backend.auth.rbac import Permission
 from backend.analytics import daily_demand, demand_stats, latest_stock, reorder_plan, stock_positions
 from backend.dependencies import _get_current_user, _utc_now, require_permission
+from backend.knowledge import hooks
+from backend.services.analysis_service import abc_analysis
 from backend.db import SessionLocal, User, UserSettings
 from backend.globals import PROJECT_ROOT, MODELS, STORE
 
@@ -284,40 +286,16 @@ def _build_sales_performance() -> pd.DataFrame:
 
 
 def _build_abc_analysis() -> pd.DataFrame:
-    prods = STORE.products()
-    sales = STORE.sales_daily()
-
-    rows = []
-    for _, r in prods.iterrows():
-        pid = str(r["product_id"])
-        pname = str(r.get("product_name", pid))
-        cat = str(r.get("category", ""))
-        min_p = float(r.get("min_price", 0.0)) or 0.0
-        max_p = float(r.get("max_price", 0.0)) or 0.0
-        avg_p = (min_p + max_p) / 2.0 if (min_p + max_p) > 0 else 10.0
-        unit_price = float(r.get("unit_price", 0.0)) or avg_p
-
-        sales_sub = sales[sales["product_id"] == pid]
-        qty_col = "qty" if "qty" in sales_sub.columns else "total_qty"
-        total_qty = int(sales_sub[qty_col].sum()) if not sales_sub.empty else 0
-        revenue = round(float(sales_sub["revenue"].sum()) if "revenue" in sales_sub.columns else total_qty * unit_price, 2)
-
-        rows.append({"SKU": pid, "Product": pname, "Category": cat, "Revenue": revenue, "Units Sold": total_qty})
-
-    df = pd.DataFrame(rows) if rows else pd.DataFrame()
-    if df.empty:
-        return df
-
-    df = df.sort_values("Revenue", ascending=False).reset_index(drop=True)
-    total_rev = df["Revenue"].sum()
-    if total_rev == 0:
-        df["Tier"] = "C"
-        df["Cumulative %"] = 0.0
-        return df
-
-    df["Cumulative %"] = round(df["Revenue"].cumsum() / total_rev * 100, 2)
-    df["Tier"] = df["Cumulative %"].apply(lambda x: "A" if x <= 80 else "B" if x <= 95 else "C")
-    return df
+    return pd.DataFrame(
+        [
+            {
+                "SKU": row["product_id"], "Product": row["product_name"], "Category": row["category"],
+                "Revenue": row["revenue"], "Units Sold": row["units_sold"],
+                "Cumulative %": row["cumulative_pct"], "Tier": row["tier"],
+            }
+            for row in abc_analysis()
+        ]
+    )
 
 
 def _build_purchase_analysis() -> pd.DataFrame:
@@ -473,7 +451,7 @@ REPORT_BUILDERS = {
 }
 
 
-def _save_report_csv(report_key: str, df: pd.DataFrame, now: datetime) -> ReportItem:
+def _save_report_csv(report_key: str, df: pd.DataFrame, now: datetime, user_id: str) -> ReportItem:
     filename = f"{report_key}_{now.strftime('%Y%m%d_%H%M%S')}.csv"
     csv_path = REPORTS_DIR / filename
     df.to_csv(csv_path, index=False)
@@ -501,10 +479,14 @@ def _save_report_csv(report_key: str, df: pd.DataFrame, now: datetime) -> Report
     with open(meta_path, "w") as f:
         json.dump(report.model_dump(mode="json"), f, indent=2)
 
+    # One document per kind of report, so the assistant quotes the latest one only.
+    hooks.on_report_generated(
+        report_id=report_key, title=f"{title} report, {now:%Y-%m-%d}", table=df, user_id=user_id
+    )
     return report
 
 
-def _generate_all_reports() -> list[ReportItem]:
+def _generate_all_reports(user_id: str) -> list[ReportItem]:
     now = datetime.now(timezone.utc)
     reports: list[ReportItem] = []
 
@@ -512,7 +494,7 @@ def _generate_all_reports() -> list[ReportItem]:
         try:
             df = builder()
             if not df.empty:
-                reports.append(_save_report_csv(key, df, now))
+                reports.append(_save_report_csv(key, df, now, user_id))
         except Exception:
             continue
 
@@ -563,7 +545,7 @@ def _load_existing_reports() -> list[ReportItem]:
 @router.post("/reports/generate")
 def system_reports_generate(user: dict = Depends(require_permission(Permission.GENERATE_REPORTS))):
     try:
-        reports = _generate_all_reports()
+        reports = _generate_all_reports(user.id)
         if not reports:
             raise HTTPException(status_code=500, detail="No reports generated — check data availability")
         return {"status": "success", "message": f"Generated {len(reports)} reports", "reports": [r.model_dump() for r in reports]}
@@ -582,7 +564,7 @@ def system_reports_generate_type(report_type: str, user: dict = Depends(require_
         df = REPORT_BUILDERS[report_type]()
         if df.empty:
             raise HTTPException(status_code=500, detail=f"No data available for report type: {report_type}")
-        report = _save_report_csv(report_type, df, now)
+        report = _save_report_csv(report_type, df, now, user.id)
         return {"status": "success", "message": f"Generated {report.title}", "report": report.model_dump()}
     except HTTPException:
         raise

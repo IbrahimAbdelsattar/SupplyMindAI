@@ -2,7 +2,7 @@ import os
 import time
 import logging
 from fastapi import HTTPException, Request, Response
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 from backend.auth.client_ip import get_client_ip
 from .config import GuardrailsConfig
@@ -120,7 +120,9 @@ class GuardrailsMiddleware(BaseHTTPMiddleware):
             if (
                 response.status_code < 400
                 and request.url.path in self.GUARDRAILED_ENDPOINTS
-                and not isinstance(response, StreamingResponse)
+                # An event stream is checked by the orchestrator while it is written;
+                # collecting it here would hold every word back until the last one.
+                and not response.headers.get("content-type", "").startswith("text/event-stream")
             ):
                 response_body = b""
                 async for chunk in response.body_iterator:

@@ -141,7 +141,7 @@ describe('consumeSSE', () => {
     const cb = callbacks();
     await consumeSSE('/s', { heartbeatMs: 20, callbacks: cb });
     expect(cancel).toHaveBeenCalled();
-    expect(cb.onError).toHaveBeenCalledWith(expect.stringContaining('stalled'));
+    expect(cb.onError).toHaveBeenCalledWith('network', expect.stringContaining('stalled'));
   });
 
   it('stops without reporting an error when the caller aborts', async () => {

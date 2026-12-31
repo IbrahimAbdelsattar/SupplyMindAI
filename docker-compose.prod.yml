@@ -87,7 +87,8 @@ services:
       - OMNIROUTE_BASE_URL=${OMNIROUTE_BASE_URL:-https://omniroute.wajehni-ai.space/v1}
       - OPENROUTER_API_KEY=${OPENROUTER_API_KEY:-}
       - LLM_BASE_URL=${LLM_BASE_URL:-https://omniroute.wajehni-ai.space/v1}
-      - LLM_MODEL=${LLM_MODEL:-nvidia/nemotron-3-super-120b-a12b:free}
+      - LLM_MODEL=${LLM_MODEL:-google/gemma-4-31b-it:free}
+      - LLM_FALLBACK_MODELS
       # Agent specific model & endpoint overrides
       - INVENTORY_MODEL=${INVENTORY_MODEL:-}
       - INVENTORY_BASE_URL=${INVENTORY_BASE_URL:-}
@@ -114,7 +115,7 @@ services:
       - SUPPLYMIND_ADMIN_EMAIL=${SUPPLYMIND_ADMIN_EMAIL:-}
       - SUPPLYMIND_ADMIN_PASSWORD=${SUPPLYMIND_ADMIN_PASSWORD:-}
       - RESTRICT_CHATBOT=${RESTRICT_CHATBOT:-true}
-      - EMBEDDING_MODEL=${EMBEDDING_MODEL:-all-MiniLM-L6-v2}
+      - EMBEDDING_MODEL=${EMBEDDING_MODEL:-paraphrase-multilingual-MiniLM-L12-v2}
       - STORAGE_PATH=/app/data/storage
     depends_on:
       postgres:
@@ -185,10 +186,11 @@ services:
       - OMNIROUTE_API_KEY=${OMNIROUTE_API_KEY:-}
       - OMNIROUTE_BASE_URL=${OMNIROUTE_BASE_URL:-https://omniroute.wajehni-ai.space/v1}
       - LLM_BASE_URL=${LLM_BASE_URL:-https://omniroute.wajehni-ai.space/v1}
-      - LLM_MODEL=${LLM_MODEL:-nvidia/nemotron-3-super-120b-a12b:free}
+      - LLM_MODEL=${LLM_MODEL:-google/gemma-4-31b-it:free}
+      - LLM_FALLBACK_MODELS
       - ALLOWED_DOMAIN=${ALLOWED_DOMAIN:-supplymind.tech}
       - RESTRICT_CHATBOT=${RESTRICT_CHATBOT:-true}
-      - EMBEDDING_MODEL=${EMBEDDING_MODEL:-all-MiniLM-L6-v2}
+      - EMBEDDING_MODEL=${EMBEDDING_MODEL:-paraphrase-multilingual-MiniLM-L12-v2}
       - STORAGE_PATH=/app/data/storage
     depends_on:
       redis:

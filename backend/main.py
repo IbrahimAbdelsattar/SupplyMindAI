@@ -273,7 +273,13 @@ async def lifespan(app: FastAPI):
     logger.info("  Docs        : http://localhost:%s/docs", port)
     logger.info("  Health      : http://localhost:%s/api/v1/health", port)
     logger.info("=" * 60)
-    
+
+    if rag_ok:
+        # Last, because it reads the forecasts loaded above, and in the background, because
+        # the first start may have to download the embedding model.
+        from backend.knowledge import hooks
+        hooks.on_startup()
+
     yield
     
     logger.info("Shutting down SupplyMindAI Backend...")

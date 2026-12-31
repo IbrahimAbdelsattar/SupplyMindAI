@@ -16,6 +16,7 @@ from backend.auth.rbac import Permission
 from backend.globals import DATA_DIR, PROJECT_ROOT, STORE
 from backend.routers.materials import router as materials_router
 from backend.analytics import LOW_COVERAGE_DAYS, latest_stock, reorder_plan, stock_positions
+from backend.services.analysis_service import abc_analysis, xyz_analysis
 
 
 router = APIRouter(prefix="/api/v1/inventory", tags=["inventory"])
@@ -317,25 +318,15 @@ def inventory_health(user: dict = Depends(_get_current_user)):
 
 
 @router.get("/abc-analysis")
-def inventory_abc_analysis(user: dict = Depends(_get_current_user)):
-    try:
-        from backend.services.analysis_service import abc_analysis
-
-        result = abc_analysis()
-        return {"abc_analysis": result}
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc))
+def inventory_abc_analysis(user: dict = Depends(require_permission(Permission.VIEW_INVENTORY))):
+    """Products by share of revenue (A, B, C)."""
+    return {"abc_analysis": abc_analysis()}
 
 
 @router.get("/xyz-analysis")
-def inventory_xyz_analysis(user: dict = Depends(_get_current_user)):
-    try:
-        from backend.services.analysis_service import xyz_analysis
-
-        result = xyz_analysis()
-        return {"xyz_analysis": result}
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc))
+def inventory_xyz_analysis(user: dict = Depends(require_permission(Permission.VIEW_INVENTORY))):
+    """Products by how steady their monthly demand is (X, Y, Z)."""
+    return {"xyz_analysis": xyz_analysis()}
 
 
 @router.get("/historical-download")

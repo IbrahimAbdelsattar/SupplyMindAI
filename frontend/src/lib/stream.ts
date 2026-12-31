@@ -17,26 +17,37 @@
  *     method: 'POST',
  *     body: JSON.stringify({ product_id: 'MX_IND' }),
  *     onToken: (text) => setBuffer(prev => prev + text),
- *     onStatus: (msg) => setStatus(msg),
+ *     onStatus: (code, message) => setStatus(message),
  *     onResult: (data) => setResult(data),
- *     onError: (msg) => setError(msg),
+ *     onError: (code) => setError(t(`ai:errors.${code}`)),
  *   });
  */
 
 import { getApiBaseUrl } from './api';
 import { authorizedFetch } from './auth';
 
+/** Why a stream failed, as a key under `ai:errors`. */
+export type SSEErrorCode = 'blocked' | 'unavailable' | 'failed' | 'network' | 'busy' | 'forbidden';
+
+const SERVER_CODES: readonly string[] = ['blocked', 'unavailable', 'failed'];
+
+function httpErrorCode(status: number): SSEErrorCode {
+  if (status === 429) return 'busy';
+  if (status === 401 || status === 403) return 'forbidden';
+  return RETRYABLE_HTTP_CODES.has(status) ? 'network' : 'failed';
+}
+
 export interface SSECallbacks<T = Record<string, unknown>> {
   /** Called when the stream starts (before first event). */
   onStart?: () => void;
-  /** Called for each 'status' event. */
-  onStatus?: (message: string) => void;
+  /** Called for each 'status' event; translate by `code`, the message is English. */
+  onStatus?: (code: string, message: string) => void;
   /** Called for each 'token' event with the incremental text. */
   onToken?: (text: string) => void;
   /** Called once when the final 'result' event arrives with parsed JSON. */
   onResult?: (data: T) => void;
   /** Called once if the stream fails, whether by an 'error' event, HTTP status, network or stall. */
-  onError?: (message: string) => void;
+  onError?: (code: SSEErrorCode, message: string) => void;
   /** Called once when the 'done' event arrives (always fires, even on error). */
   onDone?: (meta?: { elapsed_ms?: number }) => void;
 }
@@ -83,7 +94,7 @@ async function attemptSSE<T>(
   heartbeatMs: number,
   callbacks: SSECallbacks<T> | undefined,
   signal: AbortSignal | null | undefined,
-): Promise<{ result?: T; error?: string; elapsed_ms?: number; httpStatus?: number; retryable?: boolean }> {
+): Promise<{ result?: T; error?: string; code?: SSEErrorCode; elapsed_ms?: number; httpStatus?: number; retryable?: boolean }> {
   const controller = new AbortController();
   const timeout = setTimeout(
     () => controller.abort(new Error(`Timed out after ${timeoutMs / 1000}s`)),
@@ -110,6 +121,7 @@ async function attemptSSE<T>(
     const retryable = isRetryableError(err);
     return {
       error: `Network error: ${err instanceof Error ? err.message : String(err)}`,
+      code: 'network',
       retryable,
     };
   }
@@ -120,6 +132,7 @@ async function attemptSSE<T>(
     const retryable = RETRYABLE_HTTP_CODES.has(response.status);
     return {
       error: `HTTP ${response.status}: ${errBody || response.statusText}`,
+      code: errBody.includes('"error":"blocked"') && response.status === 400 ? 'blocked' : httpErrorCode(response.status),
       httpStatus: response.status,
       retryable,
     };
@@ -135,6 +148,7 @@ async function attemptSSE<T>(
   let buffer = '';
   let finalResult: T | undefined;
   let finalError: string | undefined;
+  let finalCode: SSEErrorCode | undefined;
   let elapsedMs: number | undefined;
 
   // Heartbeat timer: reset on every data arrival, fires if no data for heartbeatMs
@@ -192,7 +206,7 @@ async function attemptSSE<T>(
 
           switch (eventType) {
             case 'status':
-              callbacks?.onStatus?.((parsed.message as string) ?? '');
+              callbacks?.onStatus?.((parsed.code as string) ?? '', (parsed.message as string) ?? '');
               break;
             case 'token':
               callbacks?.onToken?.((parsed.text as string) ?? '');
@@ -203,6 +217,7 @@ async function attemptSSE<T>(
               break;
             case 'error':
               finalError = (parsed.message as string) ?? 'Unknown error';
+              finalCode = SERVER_CODES.includes(parsed.code as string) ? (parsed.code as SSEErrorCode) : 'failed';
               break;
             case 'done':
               elapsedMs = (parsed.elapsed_ms as number) ?? undefined;
@@ -216,6 +231,7 @@ async function attemptSSE<T>(
     await Promise.race([readLoop, stallPromise]);
   } catch (err) {
     finalError = err instanceof Error ? err.message : String(err);
+    finalCode = 'network';
     // Stop the download; releasing the lock alone leaves the connection open.
     await reader.cancel().catch(() => {});
   } finally {
@@ -227,6 +243,7 @@ async function attemptSSE<T>(
   return {
     result: finalResult,
     error: finalError,
+    code: finalCode,
     elapsed_ms: elapsedMs,
     retryable: false, // stalled streams should not auto-retry (partial data may exist)
   };
@@ -261,13 +278,14 @@ export async function consumeSSE<T = Record<string, unknown>>(
   onStart?.();
 
   let lastError = '';
+  let lastCode: SSEErrorCode = 'failed';
 
   for (let attempt = 0; attempt <= retries; attempt++) {
     if (attempt > 0) {
       const backoffMs = 1000 * Math.pow(2, attempt - 1); // 1s, 2s
-      callbacks?.onStatus?.(`Retrying in ${backoffMs / 1000}s... (attempt ${attempt + 1}/${retries + 1})`);
+      callbacks?.onStatus?.('reconnecting', 'Reconnecting...');
       await sleep(backoffMs);
-      callbacks?.onStatus?.('Reconnecting...');
+      if (signal?.aborted) break;
     }
 
     const result = await attemptSSE<T>(url, headers, body, timeoutMs, heartbeatMs, callbacks, signal);
@@ -283,6 +301,7 @@ export async function consumeSSE<T = Record<string, unknown>>(
     }
 
     lastError = result.error;
+    lastCode = result.code ?? 'failed';
 
     // Non-retryable (4xx, stalled with partial data, etc.) — bail immediately
     if (!result.retryable || signal?.aborted) {
@@ -291,7 +310,7 @@ export async function consumeSSE<T = Record<string, unknown>>(
   }
 
   // An abort is the caller's own doing, not a failure to report back to them.
-  if (!signal?.aborted) callbacks?.onError?.(lastError);
+  if (!signal?.aborted) callbacks?.onError?.(lastCode, lastError);
   onDone?.();
   return { ok: false, error: lastError };
 }

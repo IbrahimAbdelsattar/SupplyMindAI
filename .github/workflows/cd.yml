@@ -164,7 +164,7 @@ jobs:
           OPENAI_API_KEY=${{ secrets.OPENAI_API_KEY }}
           LLM_PROVIDER=${{ vars.LLM_PROVIDER || 'omniroute' }}
           LLM_BASE_URL=${{ vars.LLM_BASE_URL || 'https://omniroute.wajehni-ai.space/v1' }}
-          LLM_MODEL=${{ vars.LLM_MODEL || 'nvidia/nemotron-3-super-120b-a12b:free' }}
+          LLM_MODEL=${{ vars.LLM_MODEL || 'google/gemma-4-31b-it:free' }}
           ENABLE_COPILOT=${{ vars.ENABLE_COPILOT || 'true' }}
           ENABLE_RAG=${{ vars.ENABLE_RAG || 'true' }}
           ENABLE_AI_INSIGHTS=${{ vars.ENABLE_AI_INSIGHTS || 'true' }}

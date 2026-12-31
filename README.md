@@ -247,7 +247,7 @@ flowchart LR
         drift["Model Drift Detection<br/>Automatic Retraining"]
         optimizer["Inventory Optimizer<br/>EOQ<br/>ROP<br/>Safety Stock"]
         vector[("ChromaDB")]
-        embeddings["Sentence Transformers<br/>MiniLM L6 v2"]
+        embeddings["Sentence Transformers<br/>multilingual MiniLM L12 v2"]
         agentGraph["LangGraph Agents<br/>Supervisor<br/>Forecasting<br/>Inventory<br/>MLOps<br/>RAG"]
         llmClient["LLM Providers<br/>OpenAI<br/>OpenRouter<br/>NVIDIA"]
 
@@ -514,7 +514,7 @@ The platform implements the following optimizations to minimize token usage, lat
 | **Agent iteration limits** | Caps tool-call loops at 3 rounds | `ai/orchestrator/agent_factory.py` |
 | **Response caching** | 1hr TTL, SHA-256 keyed | `llm/cache.py` (applied to RAG) |
 | **LLM observability** | Full call tracking | `llm/monitor.py`, `ai/orchestrator/telemetry.py` |
-| **Streaming (SSE)** | Real-time UX, first-token latency ~2s | `services/streaming.py`, `knowledge/stream.py` |
+| **Streaming (SSE)** | Real-time UX, first-token latency ~2s | `llm/sse.py`, `llm/structured.py` |
 
 **Monitoring endpoints:**
 - `GET /api/v1/insights/monitor/stats` — Aggregated LLM call statistics
@@ -698,7 +698,7 @@ graph TD
 | Method | Endpoint | Access | Description |
 |--------|----------|--------|-------------|
 | `POST` | `/api/v1/forecast/predict` | Manager+ | ML prediction with confidence |
-| `POST` | `/api/v1/forecast/insights` | Manager+ | Forecast insights (stub) |
+| `POST` | `/api/v1/forecast/insights` | Manager+ | AI insights for a product |
 
 ### Inventory
 | Method | Endpoint | Access | Description |
@@ -1064,8 +1064,7 @@ supplymind-ai/
 │   │   ├── insight_service.py          # Insight generation
 │   │   ├── inventory_service.py        # Inventory adjustment
 │   │   ├── langsmith_tracing_service.py # LangSmith tracing
-│   │   ├── optimization_service.py     # Optimization
-│   │   └── streaming.py                # SSE streaming for insights & forecast
+│   │   └── optimization_service.py     # Optimization
 │   │
 │   ├── 🧠 llm/
 │   │   ├── cache.py                    # LLM response cache (SHA-256, 1hr TTL)
@@ -1086,7 +1085,8 @@ supplymind-ai/
 │   │   ├── copilot.py                  # Copilot orchestration
 │   │   ├── memory.py                   # Agent conversation memory
 │   │   ├── hooks.py                    # Operational hooks
-│   │   ├── stream.py                   # SSE streaming
+│   │   ├── indexing.py                 # Shared documents from live data
+│   │   ├── platform_guide.md           # What the support assistant knows (en/ar)
 │   │   ├── storage.py                  # File storage
 │   │   ├── langsmith_tracing.py        # LangSmith observability
 │   │   ├── auth.py                     # Knowledge auth
@@ -1230,9 +1230,9 @@ LLM_PROVIDER=omniroute
 OMNIROUTE_API_KEY=sk-omni-...
 OMNIROUTE_BASE_URL=https://omniroute.wajehni-ai.space/v1
 LLM_BASE_URL=https://omniroute.wajehni-ai.space/v1
-LLM_MODEL=nvidia/nemotron-3-super-120b-a12b:free
+LLM_MODEL=google/gemma-4-31b-it:free
 # Per-agent overrides: {AGENT}_MODEL, {AGENT}_BASE_URL, {AGENT}_API_KEY
-EMBEDDING_MODEL=all-MiniLM-L6-v2
+EMBEDDING_MODEL=paraphrase-multilingual-MiniLM-L12-v2
 
 # ── Database ──────────────────────────────────────────────
 DATABASE_URL=postgresql://user:pass@localhost:5433/supplymind

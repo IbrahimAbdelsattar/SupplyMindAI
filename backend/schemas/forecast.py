@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from typing import Optional
+from typing import Literal, Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class KPIResponse(BaseModel):
@@ -15,6 +15,13 @@ class KPIResponse(BaseModel):
 class ForecastPredictRequest(BaseModel):
     product_id: str
     horizon_days: int = 90
+
+
+class ForecastReasoningRequest(BaseModel):
+    product_id: str
+    horizon_days: int = Field(default=90, ge=30, le=365)
+    question: Optional[str] = Field(default=None, max_length=1000)
+    language: Literal["en", "ar"] = "en"
 
 
 class ForecastPoint(BaseModel):

@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useCallback } from 'react';
+import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
@@ -39,7 +39,7 @@ import { AlertTriangle, Boxes, Download, Calendar, Package, Brain, Loader2, Spar
 import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/api';
 import { formatDate, formatMonth } from '@/lib/dateFormat';
-import { consumeSSE } from '@/lib/stream';
+import { useAiAnalysis } from '@/hooks/useAiAnalysis';
 import { useCurrency } from '@/contexts/CurrencyContext';
 import { formatCompactNumber } from '@/lib/currency';
 import { FORECAST_HORIZONS, forecastHorizon, forecastSelection } from '@/lib/materialPlanning';
@@ -73,17 +73,8 @@ type MonthlyPrediction = { period: string; predicted_demand: number; confidence_
 type ForecastResponse = { product_id: string; horizon_days: number; series: ForecastPoint[]; monthly_summary?: MonthlyPrediction[] | null; data_through?: string | null };
 
 const Forecasting = () => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { formatCurrency } = useCurrency();
-
-
-  /* ── Forecast reasoning streaming state ── */
-  const [streamStatus, setStreamStatus] = useState<string | null>(null);
-  const [streamTokens, setStreamTokens] = useState('');
-  const [streamResult, setStreamResult] = useState<ForecastReasoningResult | null>(null);
-  const [streamError, setStreamError] = useState<string | null>(null);
-  const [isStreaming, setIsStreaming] = useState(false);
-  const [elapsedMs, setElapsedMs] = useState<number | null>(null);
 
   const { data: products } = useQuery({
     queryKey: ['products'],
@@ -108,85 +99,16 @@ const Forecasting = () => {
     retry: false,
   });
 
-  // Load cached forecast analysis on product or horizon change
-  useEffect(() => {
-    if (!selectedProduct) return;
-    const cacheKey = `forecast-analysis-v2-${selectedProduct}-${horizon}`;
-    const cached = localStorage.getItem(cacheKey);
-    if (cached) {
-      try {
-        const parsed = JSON.parse(cached);
-        setStreamResult(parsed.result);
-        setElapsedMs(parsed.elapsedMs);
-      } catch (e) {
-        console.warn('Failed to parse cached forecast analysis', e);
-      }
-    } else {
-      setStreamResult(null);
-      setElapsedMs(null);
-    }
-    setStreamStatus(null);
-    setStreamTokens('');
-    setStreamError(null);
-  }, [selectedProduct, horizon]);
-
-  /* ── Forecast reasoning stream ── */
-  const generateForecastAnalysis = useCallback(() => {
-    if (!forecastQuery.data?.monthly_summary?.length) {
-      return;
-    }
-
-    setStreamStatus(null);
-    setStreamTokens('');
-    setStreamResult(null);
-    setStreamError(null);
-    setElapsedMs(null);
-    setIsStreaming(true);
-
-    // Build forecasts array from monthly_summary
-    const monthlyData = forecastQuery.data.monthly_summary ?? [];
-
-    consumeSSE<ForecastReasoningResult>('/forecast/reasoning/stream', {
-      method: 'POST',
-      body: JSON.stringify({
-        forecasts: monthlyData.map((month) => ({ product_id: selectedProduct, ...month })),
-      }),
-      callbacks: {
-        onStart: () => setStreamStatus(t('forecasting:analysis.starting')),
-        onStatus: (msg) => setStreamStatus(msg),
-        onToken: (tok) => setStreamTokens((prev) => prev + tok),
-        onResult: (res) => {
-          setStreamResult(res);
-          // Cache results immediately
-          if (selectedProduct) {
-            localStorage.setItem(
-              `forecast-analysis-v2-${selectedProduct}-${horizon}`,
-              JSON.stringify({ result: res, elapsedMs: null })
-            );
-          }
-        },
-        onError: (msg) => setStreamError(msg),
-        onDone: (meta) => {
-          setIsStreaming(false);
-          const elapsed = meta?.elapsed_ms ?? null;
-          setElapsedMs(elapsed);
-
-          // Update cache with final elapsedMs
-          if (selectedProduct) {
-            const cacheKey = `forecast-analysis-v2-${selectedProduct}-${horizon}`;
-            const cached = localStorage.getItem(cacheKey);
-            if (cached) {
-              try {
-                const parsed = JSON.parse(cached);
-                parsed.elapsedMs = elapsed;
-                localStorage.setItem(cacheKey, JSON.stringify(parsed));
-              } catch (e) { /* ignore */ }
-            }
-          }
-        },
-      },
-    });
-  }, [forecastQuery.data, selectedProduct, horizon, t]);
+  const analysisPayload = useMemo(
+    () => ({ product_id: selectedProduct, horizon_days: Number(horizon) }),
+    [selectedProduct, horizon],
+  );
+  const analysis = useAiAnalysis<ForecastReasoningResult>({
+    endpoint: '/forecast/reasoning/stream',
+    payload: analysisPayload,
+    cacheKey: `forecast-analysis-v3-${i18n.language}-${selectedProduct}-${horizon}`,
+    previewField: 'summary',
+  });
 
   const chartData = useMemo(() => forecastQuery.data?.series ?? [], [forecastQuery.data]);
   const monthlyData = useMemo(() => forecastQuery.data?.monthly_summary ?? [], [forecastQuery.data]);
@@ -463,59 +385,52 @@ const Forecasting = () => {
                   </CardDescription>
                 </div>
                 <Button
-                  onClick={generateForecastAnalysis}
-                  disabled={isStreaming || !forecastQuery.data?.monthly_summary?.length}
+                  onClick={() => void analysis.start()}
+                  disabled={analysis.isStreaming || !forecastQuery.data?.monthly_summary?.length}
                   className="flex items-center gap-2 flex-shrink-0"
                   size="sm"
                 >
-                  {isStreaming ? (
+                  {analysis.isStreaming ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
                   ) : (
                     <Sparkles className="w-4 h-4" />
                   )}
-                  {t(isStreaming ? 'forecasting:analysis.analyzing' : 'forecasting:analysis.generate')}
+                  {t(analysis.isStreaming ? 'forecasting:analysis.analyzing' : 'forecasting:analysis.generate')}
                 </Button>
               </CardHeader>
               <CardContent className="space-y-4">
                 {/* Streaming status */}
-                {isStreaming && (
+                {analysis.isStreaming && (
                   <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-primary/5 border border-primary/10">
                     <Loader2 className="w-4 h-4 text-primary animate-spin" />
-                    <span className="text-xs text-primary font-medium">{streamStatus}</span>
+                    <span className="text-xs text-primary font-medium">{analysis.status}</span>
                   </div>
                 )}
-                {isStreaming && streamTokens && (
-                  <div className="p-3 rounded-lg bg-muted/50 border border-border max-h-40 overflow-y-auto">
-                    <p className="text-xs text-muted-foreground leading-relaxed whitespace-pre-wrap">
-                      {streamTokens}
-                    </p>
+                {analysis.error && (
+                  <div role="alert" className="p-3 rounded-lg bg-destructive/10 border border-destructive/20">
+                    <p className="text-xs text-destructive">{analysis.error}</p>
                   </div>
                 )}
-                {streamError && (
-                  <div className="p-3 rounded-lg bg-destructive/10 border border-destructive/20">
-                    <p className="text-xs text-destructive">{streamError}</p>
-                  </div>
-                )}
-                {elapsedMs != null && (
+                {analysis.elapsedMs != null && (
                   <span className="text-[10px] text-muted-foreground bg-muted px-2 py-0.5 rounded-full inline-block">
-                    {(elapsedMs / 1000).toFixed(1)}s
+                    {t('ai:elapsed', { seconds: (analysis.elapsedMs / 1000).toFixed(1) })}
                   </span>
                 )}
 
                 {/* Result sections */}
-                {streamResult?.summary && (
+                {(analysis.result?.summary || analysis.preview) && (
                   <div className="space-y-2">
                     <h4 className="text-sm font-semibold text-foreground">{t('forecasting:analysis.summary')}</h4>
                     <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-                      {streamResult.summary}
+                      {analysis.result?.summary || analysis.preview}
                     </p>
                   </div>
                 )}
-                {streamResult?.risks && streamResult.risks.length > 0 && (
+                {analysis.result?.risks && analysis.result.risks.length > 0 && (
                   <div className="space-y-2">
                     <h4 className="text-sm font-semibold text-foreground">{t('forecasting:analysis.risks')}</h4>
                     <ul className="space-y-1">
-                      {streamResult.risks.map((risk, i) => (
+                      {analysis.result.risks.map((risk, i) => (
                         <li key={i} className="flex items-start gap-2 text-xs sm:text-sm text-muted-foreground">
                           <span className="w-5 h-5 rounded-full bg-destructive/10 text-destructive text-[10px] font-bold flex items-center justify-center flex-shrink-0 mt-0.5">
                             {i + 1}
@@ -526,11 +441,11 @@ const Forecasting = () => {
                     </ul>
                   </div>
                 )}
-                {streamResult?.recommendations && streamResult.recommendations.length > 0 && (
+                {analysis.result?.recommendations && analysis.result.recommendations.length > 0 && (
                   <div className="space-y-2">
                     <h4 className="text-sm font-semibold text-foreground">{t('forecasting:analysis.recommendations')}</h4>
                     <ul className="space-y-1">
-                      {streamResult.recommendations.map((rec, i) => (
+                      {analysis.result.recommendations.map((rec, i) => (
                         <li key={i} className="flex items-start gap-2 text-xs sm:text-sm text-muted-foreground">
                           <span className="w-5 h-5 rounded-full bg-success/10 text-success text-[10px] font-bold flex items-center justify-center flex-shrink-0 mt-0.5">
                             {i + 1}
@@ -541,16 +456,16 @@ const Forecasting = () => {
                     </ul>
                   </div>
                 )}
-                {streamResult?.revenue_opportunities && streamResult.revenue_opportunities.length > 0 && (
+                {analysis.result?.revenue_opportunities && analysis.result.revenue_opportunities.length > 0 && (
                   <div className="space-y-2">
                     <h4 className="text-sm font-semibold text-foreground">{t('forecasting:analysis.opportunities')}</h4>
                     <ul className="space-y-1">
-                      {streamResult.revenue_opportunities.map((opp, i) => (
+                      {analysis.result.revenue_opportunities.map((opp, i) => (
                         <li key={i} className="flex items-start gap-2 text-xs sm:text-sm text-muted-foreground">
                           <span className="w-5 h-5 rounded-full bg-primary/10 text-primary text-[10px] font-bold flex items-center justify-center flex-shrink-0 mt-0.5">
                             {i + 1}
                           </span>
-                          <span><strong>{opp.title}</strong>{opp.description ? `: ${opp.description}` : ''}</span>
+                          <span><strong>{opp.title}</strong>{opp.description ? `: ${opp.description}` : ''}{opp.value ? ` (${opp.value})` : ''}</span>
                         </li>
                       ))}
                     </ul>

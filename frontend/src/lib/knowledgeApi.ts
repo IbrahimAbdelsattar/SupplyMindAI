@@ -33,6 +33,8 @@ export interface RagResponse {
   answer: string;
   grounded?: boolean;
   sources?: unknown[];
+  /** Set when there is no real answer: `no_knowledge` or a key under `ai:errors`. */
+  error?: string;
   [key: string]: unknown;
 }
 

@@ -1,15 +1,13 @@
 import os
 import logging
 from typing import Any, Tuple
-from langchain_openai import ChatOpenAI
+from langchain_core.runnables import Runnable
 from backend.llm.client import (
-    _resolve_key,
-    _resolve_provider,
-    _omniroute_headers,
-    _openrouter_headers,
-    _safe_create_chat_openai,
     DEFAULT_MODEL,
     OMNIROUTE_DEFAULT_BASE_URL,
+    _resolve_key,
+    build_chat_model,
+    configured_retries,
 )
 from backend.ai.orchestrator.config import config
 
@@ -102,8 +100,8 @@ class ModelRegistry:
         return model, base_url, agent_key, temp, tokens
 
     @staticmethod
-    def get_model(agent_type: str, temperature: float | None = None, max_tokens: int | None = None) -> ChatOpenAI | None:
-        """Get or create a customized ChatOpenAI client specifically configured for the agent type using env vars."""
+    def get_model(agent_type: str, temperature: float | None = None, max_tokens: int | None = None) -> Runnable | None:
+        """Get or create a chat model specifically configured for the agent type using env vars."""
         model, base_url, key, default_temp, default_tokens = ModelRegistry.resolve_agent_env(agent_type)
 
         if not key:
@@ -115,29 +113,18 @@ class ModelRegistry:
 
         clean_name = agent_type.upper().replace("-", "_")
         timeout = float(os.getenv(f"{clean_name}_TIMEOUT", os.getenv("LLM_TIMEOUT", str(config.DEFAULT_TIMEOUT))))
-        max_retries = int(os.getenv(f"{clean_name}_MAX_RETRIES", os.getenv("LLM_MAX_RETRIES", str(config.DEFAULT_MAX_RETRIES))))
-
-        extra_headers = {}
-        if base_url:
-            if "omniroute" in base_url or "20128" in base_url or "openrouter.ai" in base_url:
-                extra_headers = _omniroute_headers()
-            if key:
-                extra_headers["Authorization"] = f"Bearer {key}"
+        retries = configured_retries(f"{clean_name}_MAX_RETRIES", "LLM_MAX_RETRIES")
 
         try:
-            LOGGER.info(
-                "Initializing registry model for agent_type '%s': model=%s, base_url=%s, key_set=%s (temp=%s, tokens=%s)",
-                agent_type, model, base_url, bool(key), temp, tokens,
-            )
-            return _safe_create_chat_openai(
+            LOGGER.info("Initializing model for agent_type '%s': model=%s, base_url=%s", agent_type, model, base_url)
+            return build_chat_model(
                 model=model,
                 api_key=key,
                 base_url=base_url,
                 temperature=temp,
-                extra_headers=extra_headers,
-                timeout=timeout,
-                max_retries=max_retries,
                 max_tokens=tokens,
+                timeout=timeout,
+                max_retries=retries,
             )
         except Exception as exc:
             LOGGER.exception("Failed to initialize registry model for agent_type '%s': %s", agent_type, exc)

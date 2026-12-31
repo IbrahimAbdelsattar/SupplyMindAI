@@ -61,7 +61,6 @@
   "analysis": {
     "title": "AI Forecast Analysis",
     "description": "Trends, risks and opportunities in this forecast",
-    "starting": "Starting forecast analysis...",
     "analyzing": "Analyzing...",
     "generate": "Generate AI Analysis",
     "summary": "Executive Summary",

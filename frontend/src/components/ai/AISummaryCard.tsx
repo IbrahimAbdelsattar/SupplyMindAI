@@ -67,6 +67,14 @@ export function AISummaryCard({
         product_id: productId,
         source_type: sourceType,
       });
+      if (res.error) {
+        // Shown but not cached: the next try may work.
+        setSummary(t(res.error === 'no_knowledge' ? 'ai:unavailable' : `ai:errors.${res.error}`));
+        setGrounded(false);
+        setLastGenerated(null);
+        setHasCachedValue(true);
+        return;
+      }
       const timestamp = new Date().toISOString();
       const cacheData = {
         answer: res.answer,
@@ -82,7 +90,7 @@ export function AISummaryCard({
     } catch (err) {
       console.error(err);
       // Fallback message, but do not cache it in localStorage so the user can retry
-      setSummary(t('ai:unavailable'));
+      setSummary(t('ai:errors.failed'));
       setGrounded(false);
       setLastGenerated(null);
       setHasCachedValue(true); // set true in-memory to display the error, but localStorage remains clean

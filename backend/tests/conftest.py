@@ -8,6 +8,7 @@ from pathlib import Path
 TEST_DB = Path(tempfile.mkdtemp(prefix="supplymind-tests-")) / "test.db"
 os.environ["DATABASE_URL"] = f"sqlite:///{TEST_DB.as_posix()}"
 os.environ["ENVIRONMENT"] = "test"
+os.environ["KNOWLEDGE_INDEXING"] = "false"  # would download the embedding model
 os.environ["JWT_SECRET_KEY"] = "test-only-secret-that-is-at-least-32-bytes-long"
 
 

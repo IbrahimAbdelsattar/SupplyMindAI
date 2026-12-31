@@ -6,5 +6,21 @@
   "generating": "Generating summary...",
   "grounded": "From your data",
   "unavailable": "The summary could not be generated. Run a forecast or generate insights first, then try again.",
-  "noInsights": "No insights generated yet"
+  "noInsights": "No insights generated yet",
+  "elapsed": "Done in {{seconds}} s",
+  "status": {
+    "starting": "Starting...",
+    "reading": "Reading your data...",
+    "writing": "Writing the analysis...",
+    "tools": "Looking up your data...",
+    "reconnecting": "Connection lost, reconnecting..."
+  },
+  "errors": {
+    "unavailable": "AI answers are not set up yet. Ask an administrator to configure an AI model.",
+    "failed": "The AI could not answer this time. Please try again.",
+    "blocked": "This request was stopped by the security check. Please rephrase it.",
+    "network": "The connection was lost. Check your internet and try again.",
+    "busy": "Too many requests right now. Wait a minute and try again.",
+    "forbidden": "Your account does not have permission for this."
+  }
 }

@@ -69,7 +69,7 @@ The Dokploy stack consists of:
    OMNIROUTE_API_KEY=your-omniroute-api-key
    OMNIROUTE_BASE_URL=https://omniroute.wajehni-ai.space/v1
    LLM_BASE_URL=https://omniroute.wajehni-ai.space/v1
-   LLM_MODEL=nvidia/nemotron-3-super-120b-a12b:free
+   LLM_MODEL=google/gemma-4-31b-it:free
 
    # Clerk Authentication (if using Clerk)
    CLERK_SECRET_KEY=sk_live_...
@@ -123,7 +123,7 @@ Dokploy uses Traefik with automatic Let's Encrypt SSL certificates.
      "database": true,
      "llm": true,
      "provider": "omniroute",
-     "model": "nvidia/nemotron-3-super-120b-a12b:free"
+     "model": "google/gemma-4-31b-it:free"
    }
    ```
 

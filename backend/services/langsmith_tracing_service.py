@@ -5,6 +5,8 @@ import logging
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+from backend.llm.client import DEFAULT_MODEL
+
 from backend.knowledge.langsmith_tracing import configure_langsmith
 
 LOGGER = logging.getLogger(__name__)
@@ -152,7 +154,7 @@ def fetch_tracing_data(  # noqa: C901
             errors = run_errors.get(agent_key, 0)
             latencies = run_latencies.get(agent_key, [])
             model_env = LLM_MODEL_MAP.get(agent_key, "COPILOT_MODEL")
-            model_name = os.getenv(model_env, "nvidia/nemotron-3-super-120b-a12b:free")
+            model_name = os.getenv(model_env) or os.getenv("LLM_MODEL") or DEFAULT_MODEL
 
             avg_latency = round(sum(latencies) / len(latencies), 2) if latencies else None
             first_seen = run_first_seen.get(agent_key)
@@ -190,7 +192,7 @@ def _agent_list_without_data() -> list[dict[str, Any]]:
     agents = []
     for agent_key, label in AGENT_LABELS.items():
         model_env = LLM_MODEL_MAP.get(agent_key, "COPILOT_MODEL")
-        model_name = os.getenv(model_env) or os.getenv("LLM_MODEL") or "nvidia/nemotron-3-super-120b-a12b:free"
+        model_name = os.getenv(model_env) or os.getenv("LLM_MODEL") or DEFAULT_MODEL
         agents.append({
             "name": agent_key,
             "label": label,

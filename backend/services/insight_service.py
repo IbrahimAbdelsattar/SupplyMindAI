@@ -1,14 +1,19 @@
 from __future__ import annotations
 
-import json
+import asyncio
 import logging
-from typing import Any
+from typing import Any, AsyncGenerator
 
 import pandas as pd
+from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 
-from backend.analytics import daily_demand, daily_demand_stats, latest_inventory_level, load_model_metrics
+from backend.analytics import daily_demand, daily_demand_stats, load_model_metrics, reorder_plan
 from backend.globals import STORE, load_ml_model
+from backend.knowledge import hooks
 from backend.knowledge.langsmith_tracing import configure_langsmith
+from backend.llm.executive_prompts import SUPPLY_CHAIN_INSIGHTS_PROMPT
+from backend.llm.limits import get_input_budget, truncate_to_budget
+from backend.llm.structured import complete_json, language_rule, stream_json
 
 configure_langsmith()
 
@@ -46,7 +51,8 @@ def _build_statistical_context(product_id: str) -> dict[str, Any]:
     trend_pct = (velocity_30 - velocity_prev) / velocity_prev * 100 if velocity_prev > 0 else 0.0
     volatility = float(last_30.std(ddof=1)) / velocity_30 if velocity_30 > 0 else 0.0
 
-    current_stock = latest_inventory_level(STORE, product_id)
+    plan = reorder_plan(STORE, product_id)
+    current_stock = plan.stock
     avg_daily_mean, avg_daily_std = daily_demand_stats(STORE, product_id)
 
     return {
@@ -61,6 +67,9 @@ def _build_statistical_context(product_id: str) -> dict[str, Any]:
         "trend_pct": trend_pct,
         "demand_volatility": volatility,
         "current_stock": current_stock,
+        "reorder_point": plan.reorder_point,
+        "reorder_qty": plan.reorder_qty,
+        "lead_time_days": plan.lead_time,
         "coverage_days": current_stock / velocity_30 if velocity_30 > 0 else None,
         "avg_daily_mean": avg_daily_mean,
         "avg_daily_std": avg_daily_std,
@@ -96,7 +105,7 @@ def _assemble_context(product_id: str, stats: dict[str, Any], shap_features: lis
     lines = [
         f"## Product: {stats['product_name']} ({stats['product_id']})",
         f"**Category:** {stats['category']}",
-        f"**Unit Price:** ${stats['unit_price']:.2f}",
+        f"**Unit Price:** {stats['unit_price']:,.2f} EGP",
         "",
         f"## Demand Statistics (Last 30 Days of Data, Through {stats['data_through']})",
         f"- Average daily demand: {stats['velocity_30']:.1f} units",
@@ -107,6 +116,8 @@ def _assemble_context(product_id: str, stats: dict[str, Any], shap_features: lis
         "",
         "## Inventory Position",
         f"- Current stock: {stats['current_stock']:,} units",
+        f"- Reorder point: {stats['reorder_point']:,} units; suggested order now: {stats['reorder_qty']:,} units",
+        f"- Supplier lead time: {stats['lead_time_days']} days",
     ]
     coverage = stats["coverage_days"]
     if coverage is None:
@@ -123,7 +134,7 @@ def _assemble_context(product_id: str, stats: dict[str, Any], shap_features: lis
 
     if shap_features:
         lines.append("## SHAP Feature Importance (ML Model)")
-        lines.append("The trained XGBoost model identified these as the most influential demand drivers:")
+        lines.append("The trained model identified these as the most influential demand drivers:")
         for i, f in enumerate(shap_features[:10], 1):
             impact_word = "increases" if f["direction"] == "positive" else "decreases"
             lines.append(
@@ -143,110 +154,60 @@ def _assemble_context(product_id: str, stats: dict[str, Any], shap_features: lis
 
 
 # ---------------------------------------------------------------------------
-# LLM invocation — ALWAYS runs (raises on failure, no silent fallback)
+# LLM call
 # ---------------------------------------------------------------------------
-@_traceable(name="insight_invoke_llm", run_type="llm")
-def _invoke_llm(context: str) -> dict[str, Any]:
-    """Call the LLM for supply chain reasoning. Raises if LLM not configured."""
-    from backend.ai.orchestrator.model_registry import ModelRegistry
-    from backend.ai.orchestrator.prompt_registry import PromptRegistry
-    from backend.llm.limits import get_input_budget, truncate_to_budget
-    from langchain_core.messages import HumanMessage, SystemMessage
-
-    llm = ModelRegistry.get_model("executive_insights")
-    if llm is None:
-        raise RuntimeError(
-            "AI Insights requires an LLM. Configure OMNIROUTE_API_KEY, OPENROUTER_API_KEY or LLM_REASONING_API_KEY."
-        )
-
-    # Truncate context to token budget
-    budget = get_input_budget("ai_insights")
-    context = truncate_to_budget(context, budget, label="ai_insights")
-
-    base_prompt = PromptRegistry.get_prompt("executive_insights")
-    from backend.llm.executive_prompts import SUPPLY_CHAIN_INSIGHTS_PROMPT
-    full_prompt = base_prompt + "\n\n" + SUPPLY_CHAIN_INSIGHTS_PROMPT.format(context=context)
-
-    system_msg = SystemMessage(content=full_prompt)
-    human_msg = HumanMessage(content="Analyze the supply chain data provided in the system message. Return JSON only.")
-
-    from backend.llm.monitor import monitor_llm_call
-    from backend.llm.client import get_active_provider
-
-    try:
-        with monitor_llm_call(feature="ai_insights", model=llm.model_name if hasattr(llm, "model_name") else "unknown", provider=get_active_provider()) as ctx:
-            response = llm.invoke([system_msg, human_msg])
-            ctx["record_tokens"](response, input_len=len(context), output_len=0)
-        content = response.content if hasattr(response, "content") else str(response)
-
-    except Exception as exc:
-        raise
-
-    LOGGER.debug("LLM raw response (first 500 chars): %.500s", content)
-
-    # Extract JSON from LLM response (handles markdown fences, preamble text, etc.)
-    text = str(content).strip()
-
-    # Try direct parse first
-    try:
-        parsed = json.loads(text)
-    except json.JSONDecodeError:
-        # Strip markdown fences
-        if "```" in text:
-            # Extract content between first ``` and last ```
-            parts = text.split("```")
-            if len(parts) >= 3:
-                text = parts[1]
-                if text.startswith(("json\n", "json\r\n")):
-                    text = text.split("\n", 1)[-1]
-                text = text.strip()
-        # Find first { ... last } block
-        first_brace = text.find("{")
-        last_brace = text.rfind("}")
-        if first_brace != -1 and last_brace > first_brace:
-            text = text[first_brace : last_brace + 1]
-        parsed = json.loads(text)
-
-    # Validate the LLM output matches the expected schema
-    if not ("insights" in parsed and "executive_summary" in parsed and "recommendations" in parsed):
-        raise ValueError(
-            f"LLM response missing required keys. Got: {list(parsed.keys())}"
-        )
-
-    # Validate each insight has required fields
-    for i, insight in enumerate(parsed["insights"]):
-        for key in ("title", "description", "impact", "direction", "factor", "confidence"):
-            if key not in insight:
-                raise ValueError(f"Insight #{i} missing required field: {key}")
-
-    return parsed
+_OPTIONS = {
+    "impact": ("low", ("high", "medium", "low")),
+    "direction": ("flat", ("up", "down", "flat")),
+}
 
 
-# ---------------------------------------------------------------------------
-# Public API — LLM is mandatory, SHAP enriches when available
-# ---------------------------------------------------------------------------
+def _checked(parsed: dict[str, Any]) -> dict[str, Any]:
+    """The reply in the shape the UI expects; raises when an essential part is missing."""
+    if not parsed.get("executive_summary") or not isinstance(parsed.get("insights"), list):
+        raise ValueError(f"LLM response is missing required keys. Got: {list(parsed)}")
+    insights = []
+    for item in parsed["insights"]:
+        if not isinstance(item, dict) or not item.get("title") or not item.get("description"):
+            continue
+        insight = {key: str(item.get(key) or "") for key in ("title", "description", "evidence", "factor")}
+        for key, (default, allowed) in _OPTIONS.items():
+            value = str(item.get(key, "")).lower()
+            insight[key] = value if value in allowed else default
+        insights.append(insight)
+    return {
+        "executive_summary": str(parsed["executive_summary"]),
+        "insights": insights,
+        "recommendations": [str(item) for item in parsed.get("recommendations") or []],
+    }
+
+
+def _build_messages(product_id: str, language: str) -> list[BaseMessage]:
+    context = _assemble_context(product_id, _build_statistical_context(product_id), _get_shap_features(product_id))
+    context = truncate_to_budget(context, get_input_budget("ai_insights"), label="ai_insights")
+    return [
+        SystemMessage(content=SUPPLY_CHAIN_INSIGHTS_PROMPT.format(context=context, language_rule=language_rule(language))),
+        HumanMessage(content="Analyze this product. Return JSON only."),
+    ]
+
+
 @_traceable(name="generate_insights", run_type="chain")
-def generate_insights(product_id: str) -> dict[str, Any]:
-    """
-    Generate AI insights for a product using LLM reasoning.
-
-    Flow:
-      1. Build context from CSV stats
-      2. If the forecast model has SHAP values, include them in the context
-      3. ALWAYS invoke LLM for reasoning (raises if unavailable)
-      4. Parse and return LLM response
-    """
-    # Step 1: Fast CSV stats (always available)
-    stats = _build_statistical_context(product_id)
-
-    # Step 2: SHAP features (empty when the model has none)
-    shap_features = _get_shap_features(product_id)
-
-    # Step 3: Assemble context for LLM
-    context = _assemble_context(product_id, stats, shap_features)
-
-    # Step 4: LLM reasoning — mandatory
-    result = _invoke_llm(context)
-
-    LOGGER.info("LLM-powered insights generated for %s", product_id)
+def generate_insights(product_id: str, *, user_id: str, language: str = "en") -> dict[str, Any]:
+    """AI insights for a product, written from its sales and stock figures."""
+    result = complete_json("executive_insights", "ai_insights", _build_messages(product_id, language), _checked)
+    hooks.on_insight_generated(product_id=product_id, result=result, user_id=user_id)
     return result
+
+
+@_traceable(name="stream_insights", run_type="chain")
+async def stream_insights(
+    product_id: str, *, user_id: str, language: str = "en"
+) -> AsyncGenerator[dict[str, Any], None]:
+    """The same insights as events: status, token, result."""
+    yield {"type": "status", "code": "reading", "message": "Reading sales and stock..."}
+    messages = await asyncio.to_thread(_build_messages, product_id, language)
+    yield {"type": "status", "code": "writing", "message": "Writing the analysis..."}
+    async for event in stream_json("executive_insights", "ai_insights", messages, _checked):
+        yield event
+        if event["type"] == "result":
+            hooks.on_insight_generated(product_id=product_id, result=event, user_id=user_id)

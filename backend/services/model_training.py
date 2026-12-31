@@ -10,6 +10,8 @@ import logging
 import threading
 from typing import Any
 
+from backend.knowledge import hooks
+
 LOGGER = logging.getLogger(__name__)
 
 _training_lock = threading.Lock()
@@ -43,5 +45,6 @@ def retrain_and_activate(*, wait: bool = False) -> Any:
         service.use_model(model)
     if bg.FORECAST_INTELLIGENCE is not None:
         bg.FORECAST_INTELLIGENCE.load_forecast_results()
+    hooks.on_model_ready()
     LOGGER.info("Retrained model is in use (%s)", model.method)
     return model
