@@ -1,5 +1,5 @@
 import React from 'react';
-import { motion } from 'framer-motion';
+import { useTranslation } from 'react-i18next';
 import {
   AlertTriangle,
   Package,
@@ -15,6 +15,7 @@ import {
   DialogTitle,
   DialogDescription,
 } from '@/components/ui/dialog';
+import { formatDate } from '@/lib/dateFormat';
 import { Button } from '@/components/ui/button';
 import type { AlertItem, AlertSeverity } from '../data/types';
 
@@ -35,27 +36,10 @@ const SEVERITY_BADGE: Record<AlertSeverity, string> = {
   low: 'bg-blue-500/10 text-blue-700 dark:text-blue-400 border-blue-200 dark:border-blue-800',
 };
 
-const TYPE_LABELS: Record<string, string> = {
-  stockout: 'Stockout',
-  low_stock: 'Low Stock',
-  critical_stock: 'Critical Stock',
-  overstock: 'Overstock',
-};
-
 function getAlertIcon(type: string) {
   return type === 'stockout' || type === 'critical_stock'
     ? AlertTriangle
     : Package;
-}
-
-function formatDate(dateStr: string): string {
-  return new Date(dateStr).toLocaleString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-  });
 }
 
 export function AlertDetailModal({
@@ -65,13 +49,14 @@ export function AlertDetailModal({
   onAcknowledge,
   onDismiss,
 }: AlertDetailModalProps) {
+  const { t } = useTranslation();
   if (!alert) return null;
 
   const Icon = getAlertIcon(alert.type);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md bg-white dark:bg-slate-900 border-slate-200/60 dark:border-slate-700/40">
+      <DialogContent className="sm:max-w-md ">
         <DialogHeader>
           <div className="flex items-center gap-3">
             <div
@@ -99,11 +84,11 @@ export function AlertDetailModal({
               />
             </div>
             <div>
-              <DialogTitle className="text-base font-semibold text-slate-900 dark:text-white">
-                {alert.title}
+              <DialogTitle className="text-base font-semibold text-foreground">
+                <bdi>{alert.title}</bdi>
               </DialogTitle>
-              <DialogDescription className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                Alert Details
+              <DialogDescription className="text-xs text-muted-foreground mt-0.5">
+                {t('alerts:details')}
               </DialogDescription>
             </div>
           </div>
@@ -115,15 +100,15 @@ export function AlertDetailModal({
             <span
               className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium border ${SEVERITY_BADGE[alert.severity]}`}
             >
-              {alert.severity.toUpperCase()}
+              {t(`alerts:severity.${alert.severity}`)}
             </span>
             <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
-              {TYPE_LABELS[alert.type] ?? alert.type}
+              {t(`alerts:type.${alert.type}`, alert.type)}
             </span>
             {alert.acknowledged && (
               <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800">
                 <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                Acknowledged
+                {t('alerts:acknowledged')}
               </span>
             )}
           </div>
@@ -131,38 +116,38 @@ export function AlertDetailModal({
           {/* Description */}
           <div className="rounded-xl bg-slate-50 dark:bg-slate-800/50 p-4">
             <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
-              {alert.description}
+              <bdi>{alert.description}</bdi>
             </p>
           </div>
 
           {/* Metadata grid */}
           <div className="grid grid-cols-2 gap-3">
             <div className="rounded-xl bg-slate-50 dark:bg-slate-800/50 p-3">
-              <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wide">
-                Product ID
+              <p className="text-xs font-medium text-muted-foreground">
+                {t('alerts:columns.product')}
               </p>
-              <p className="text-sm font-semibold text-slate-900 dark:text-white mt-1 flex items-center gap-1.5">
+              <p className="text-sm font-semibold text-foreground mt-1 flex items-center gap-1.5">
                 <Package className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
                 {alert.product_id}
               </p>
             </div>
             <div className="rounded-xl bg-slate-50 dark:bg-slate-800/50 p-3">
-              <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wide">
-                Created
+              <p className="text-xs font-medium text-muted-foreground">
+                {t('alerts:created')}
               </p>
-              <p className="text-sm font-semibold text-slate-900 dark:text-white mt-1 flex items-center gap-1.5">
+              <p className="text-sm font-semibold text-foreground mt-1 flex items-center gap-1.5">
                 <Clock className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
-                {formatDate(alert.created_at)}
+                {formatDate(alert.created_at, true)}
               </p>
             </div>
             {alert.acknowledged && alert.acknowledged_at && (
               <div className="col-span-2 rounded-xl bg-emerald-50 dark:bg-emerald-900/20 p-3">
-                <p className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400 uppercase tracking-wide">
-                  Acknowledged
+                <p className="text-xs font-medium text-emerald-600 dark:text-emerald-400">
+                  {t('alerts:acknowledged')}
                 </p>
                 <p className="text-sm font-semibold text-emerald-700 dark:text-emerald-300 mt-1">
-                  {formatDate(alert.acknowledged_at)}
-                  {alert.acknowledged_by && ` by ${alert.acknowledged_by}`}
+                  {formatDate(alert.acknowledged_at, true)}
+                  {alert.acknowledged_by && ` · ${alert.acknowledged_by}`}
                 </p>
               </div>
             )}
@@ -177,7 +162,7 @@ export function AlertDetailModal({
                 className="gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white"
               >
                 <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                Acknowledge
+                {t('alerts:acknowledge')}
               </Button>
             )}
             {onDismiss && (
@@ -190,16 +175,16 @@ export function AlertDetailModal({
                 }}
                 className="gap-1.5"
               >
-                Dismiss Alert
+                {t('alerts:dismiss')}
               </Button>
             )}
             <Button
               size="sm"
               variant="ghost"
               onClick={() => onOpenChange(false)}
-              className="ml-auto gap-1.5"
+              className="ms-auto gap-1.5"
             >
-              Close
+              {t('alerts:close')}
             </Button>
           </div>
         </div>

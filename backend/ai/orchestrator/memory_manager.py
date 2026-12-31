@@ -1,48 +1,35 @@
+import hashlib
 import logging
-from typing import Any
-from backend.knowledge.memory import recall_memory, upsert_memory
+
+from backend.knowledge.memory import prune_memories, recall_memory, upsert_memory
 
 LOGGER = logging.getLogger(__name__)
+
+MAX_MEMORIES_PER_USER = 200
+
 
 class MemoryManager:
     """Manages isolated agent memory scopes using the AgentMemory table."""
 
     @staticmethod
-    def get_context(agent_type: str, query: str, user_id: str, limit: int = 3) -> str:
-        """Recall similar agent memories filtered strictly by agent_type."""
-        try:
-            memories = recall_memory(
-                query=query,
-                agent_type=agent_type,
-                user_id=user_id,
-                limit=limit
-            )
-            if not memories:
-                return ""
-            
-            lines = [f"- {m.get('content', '')}" for m in memories if m.get('content')]
-            if lines:
-                return "\nRelevant memory context:\n" + "\n".join(lines)
-        except Exception as exc:
-            LOGGER.warning("Failed to recall memories for agent %s: %s", agent_type, exc)
-        return ""
+    def get_context(agent_type: str, query: str, user_id: str, session_id: str = "", limit: int = 3) -> str:
+        """Similar questions this user asked the same agent before, with the answers given."""
+        # Memories of the current session are in the conversation history already.
+        memories = [
+            memory
+            for memory in recall_memory(query=query, agent_type=agent_type, user_id=user_id, limit=limit + 10)
+            if not (session_id and memory["memory_key"].startswith(f"session:{session_id}:"))
+        ]
+        return "\n".join(f"- ({str(m['updated_at'])[:10]}) {m['content']}" for m in memories[:limit])
 
     @staticmethod
-    def save_memory(agent_type: str, session_id: str, user_id: str, content: str, key: str = "last") -> None:
-        """Save a memory snippet associated strictly with the agent_type."""
-        try:
-            memory_key = f"session:{session_id}:{key}"
-            upsert_memory(
-                agent_type=agent_type,
-                memory_key=memory_key,
-                content=content,
-                user_id=user_id,
-                with_embedding=True
-            )
-        except Exception as exc:
-            LOGGER.warning("Failed to save memory for agent %s: %s", agent_type, exc)
-            
-            
-def recall_agent_memory(query: str, agent_type: str, user_id: str | None = None, limit: int = 3) -> list[dict[str, Any]]:
-    """Exposes memory recall utility specifically for agents/tools."""
-    return recall_memory(query, agent_type=agent_type, user_id=user_id, limit=limit)
+    def save_memory(agent_type: str, session_id: str, user_id: str, question: str, answer: str) -> None:
+        """Remember an answered question. Asking the same thing again replaces it."""
+        digest = hashlib.sha256(question.strip().lower().encode("utf-8")).hexdigest()[:16]
+        upsert_memory(
+            agent_type=agent_type,
+            memory_key=f"session:{session_id}:{digest}",
+            content=f"Q: {question[:300]}\nA: {answer[:400]}",
+            user_id=user_id,
+        )
+        prune_memories(agent_type=agent_type, user_id=user_id, keep=MAX_MEMORIES_PER_USER)

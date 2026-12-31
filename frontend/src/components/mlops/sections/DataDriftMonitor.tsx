@@ -74,7 +74,6 @@ export function DataDriftMonitor({ data, isLoading }: DataDriftMonitorProps) {
   const metrics = data ?? [];
   const healthyCount = metrics.filter((m) => m.status === 'healthy').length;
   const warningCount = metrics.filter((m) => m.status === 'warning').length;
-  const criticalCount = metrics.filter((m) => m.status === 'critical').length;
 
   return (
     <motion.div
@@ -100,12 +99,6 @@ export function DataDriftMonitor({ data, isLoading }: DataDriftMonitorProps) {
                 <span className="flex items-center gap-1 text-[10px] text-amber-600 dark:text-amber-400">
                   <span className="w-1.5 h-1.5 rounded-full bg-amber-500" aria-hidden="true" />
                   {warningCount}
-                </span>
-              )}
-              {criticalCount > 0 && (
-                <span className="flex items-center gap-1 text-[10px] text-rose-600 dark:text-rose-400">
-                  <span className="w-1.5 h-1.5 rounded-full bg-rose-500" aria-hidden="true" />
-                  {criticalCount}
                 </span>
               )}
             </div>

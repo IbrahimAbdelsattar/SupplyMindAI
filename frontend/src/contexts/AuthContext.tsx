@@ -1,5 +1,16 @@
 import React, { createContext, useContext, useCallback, useEffect, useState, useRef } from 'react';
-import { getAuthBaseUrl } from '@/lib/api';
+import { fetchApi, getAuthBaseUrl } from '@/lib/api';
+import {
+  USER_KEY,
+  clearSession,
+  getAccessToken,
+  getAuthToken,
+  getRefreshToken,
+  getTokenExpiry,
+  onAuthEvent,
+  refreshSession,
+  storeTokens,
+} from '@/lib/auth';
 
 export type AppRole = 'admin' | 'manager' | 'analyst' | 'viewer';
 
@@ -8,6 +19,8 @@ export interface AuthUser {
   email: string;
   name: string;
   role: AppRole;
+  /** Still on a temporary password: the API refuses everything until it is replaced. */
+  mustChangePassword?: boolean;
 }
 
 interface AuthContextType {
@@ -17,13 +30,10 @@ interface AuthContextType {
   isLoading: boolean;
   login: (email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
+  changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
   getToken: () => Promise<string | null>;
   refreshAccessToken: () => Promise<string | null>;
 }
-
-const ACCESS_TOKEN_KEY = 'sm_access_token';
-const REFRESH_TOKEN_KEY = 'sm_refresh_token';
-const USER_KEY = 'sm_user';
 
 function loadStoredUser(): AuthUser | null {
   try {
@@ -32,17 +42,6 @@ function loadStoredUser(): AuthUser | null {
   } catch {
     return null;
   }
-}
-
-function storeTokens(access: string, refresh: string) {
-  localStorage.setItem(ACCESS_TOKEN_KEY, access);
-  localStorage.setItem(REFRESH_TOKEN_KEY, refresh);
-}
-
-function clearTokens() {
-  localStorage.removeItem(ACCESS_TOKEN_KEY);
-  localStorage.removeItem(REFRESH_TOKEN_KEY);
-  localStorage.removeItem(USER_KEY);
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -60,110 +59,59 @@ export const AuthContextProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const [isLoading, setIsLoading] = useState(true);
   const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // On mount: validate stored access token by decoding it locally
-  useEffect(() => {
-    const token = localStorage.getItem(ACCESS_TOKEN_KEY);
-    const storedUser = loadStoredUser();
+  // Refresh a minute before the access token expires.
+  const scheduleRefresh = useCallback(() => {
+    if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current);
+    const expiresAt = getTokenExpiry(getAccessToken() ?? '');
+    if (expiresAt === null) return;
 
-    if (!token || !storedUser) {
-      clearTokens();
+    const delayMs = Math.max((expiresAt - 60) * 1000 - Date.now(), 5000);
+    refreshTimerRef.current = setTimeout(() => void refreshSession(), delayMs);
+  }, []);
+
+  const refreshAccessToken = useCallback(
+    async () => ((await refreshSession()) === 'ok' ? getAccessToken() : null),
+    [],
+  );
+
+  // lib/auth owns the tokens; mirror what happens there into React state.
+  useEffect(
+    () =>
+      onAuthEvent((event) => {
+        if (event === 'token-refreshed') {
+          scheduleRefresh();
+        } else if (event === 'session-cleared') {
+          if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current);
+          setUserState(null);
+        } else {
+          setUserState((prev) => {
+            if (!prev || prev.mustChangePassword) return prev;
+            const next = { ...prev, mustChangePassword: true };
+            localStorage.setItem(USER_KEY, JSON.stringify(next));
+            return next;
+          });
+        }
+      }),
+    [scheduleRefresh],
+  );
+
+  // On mount: validate the stored session, refreshing it if it has expired
+  useEffect(() => {
+    if (getTokenExpiry(getAccessToken() ?? '') === null || !loadStoredUser()) {
+      clearSession();
       setUserState(null);
       setIsLoading(false);
       return;
     }
 
-    // Decode JWT locally to check expiry
-    try {
-      const payload = JSON.parse(atob(token.split('.')[1]));
-      const now = Math.floor(Date.now() / 1000);
-
-      if (payload.exp && payload.exp < now) {
-        // Token expired — attempt refresh (then always set loading done)
-        refreshAccessToken().finally(() => {
-          setIsLoading(false);
-        });
-        return;
-      }
-
-      // Token valid — schedule refresh before expiry
-      setUserState(storedUser);
-      scheduleRefresh(payload.exp);
+    getAuthToken().finally(() => {
+      scheduleRefresh();
       setIsLoading(false);
-    } catch {
-      clearTokens();
-      setUserState(null);
-      setIsLoading(false);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  function scheduleRefresh(expiresAt: number) {
-    if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current);
-
-    const now = Math.floor(Date.now() / 1000);
-    // Refresh 60s before expiry, but at least in 5s
-    const delayMs = Math.max((expiresAt - now - 60) * 1000, 5000);
-
-    refreshTimerRef.current = setTimeout(() => {
-      refreshAccessToken().catch(() => {
-        clearTokens();
-        setUserState(null);
-      });
-    }, delayMs);
-  }
-
-  const _ctxRefreshPromiseRef = useRef<Promise<string | null> | null>(null);
-
-  const refreshAccessToken = useCallback(async (): Promise<string | null> => {
-    if (_ctxRefreshPromiseRef.current) return _ctxRefreshPromiseRef.current;
-
-    const promise = _doCtxRefresh();
-    _ctxRefreshPromiseRef.current = promise;
-    promise.finally(() => { _ctxRefreshPromiseRef.current = null; });
-    return promise;
-  }, []);
-
-  const _doCtxRefresh = useCallback(async (): Promise<string | null> => {
-    const refreshToken = localStorage.getItem(REFRESH_TOKEN_KEY);
-    if (!refreshToken) return null;
-
-    try {
-      const res = await fetch(`${getAuthBaseUrl()}/auth/refresh`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ refresh_token: refreshToken }),
-      });
-
-      if (!res.ok) {
-        if (res.status === 401) {
-          throw new Error('Refresh token invalid or expired');
-        }
-        return null; // Don't log out for 5xx or network errors
-      }
-
-      const contentType = res.headers.get('content-type');
-      if (!contentType || !contentType.includes('application/json')) {
-        return null; // Received HTML instead of JSON, likely proxy error, don't log out
-      }
-
-      const data = await res.json();
-      storeTokens(data.access_token, data.refresh_token);
-
-      // Decode new access token to schedule next refresh
-      try {
-        const payload = JSON.parse(atob(data.access_token.split('.')[1]));
-        scheduleRefresh(payload.exp);
-      } catch { /* ignore decode errors */ }
-
-      return data.access_token;
-    } catch (err: any) {
-      if (err.message === 'Refresh token invalid or expired') {
-        clearTokens();
-        setUserState(null);
-      }
-      return null;
-    }
-  }, []);
+    });
+    return () => {
+      if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current);
+    };
+  }, [scheduleRefresh]);
 
   const login = useCallback(async (email: string, password: string) => {
     const res = await fetch(`${getAuthBaseUrl()}/auth/login`, {
@@ -173,7 +121,7 @@ export const AuthContextProvider: React.FC<{ children: React.ReactNode }> = ({ c
     });
 
     if (!res.ok) {
-      let err: any;
+      let err: { detail?: string | { message?: string } | { msg?: string }[]; message?: string };
       try {
         err = await res.json();
       } catch {
@@ -187,7 +135,7 @@ export const AuthContextProvider: React.FC<{ children: React.ReactNode }> = ({ c
         if (typeof err.detail === 'string') {
           errorMsg = err.detail;
         } else if (Array.isArray(err.detail)) {
-          errorMsg = err.detail.map((e: any) => e.msg || JSON.stringify(e)).join(', ');
+          errorMsg = err.detail.map((e) => e.msg || JSON.stringify(e)).join(', ');
         } else if (typeof err.detail === 'object') {
           errorMsg = err.detail.message || JSON.stringify(err.detail);
         }
@@ -204,21 +152,18 @@ export const AuthContextProvider: React.FC<{ children: React.ReactNode }> = ({ c
       email: data.user.email,
       name: data.user.name,
       role: data.user.role as AppRole,
+      mustChangePassword: Boolean(data.must_change_password),
     };
 
     storeTokens(data.access_token, data.refresh_token);
     localStorage.setItem(USER_KEY, JSON.stringify(authUser));
     setUserState(authUser);
 
-    // Schedule refresh
-    try {
-      const payload = JSON.parse(atob(data.access_token.split('.')[1]));
-      scheduleRefresh(payload.exp);
-    } catch { /* ignore */ }
-  }, []);
+    scheduleRefresh();
+  }, [scheduleRefresh]);
 
   const logout = useCallback(async () => {
-    const refreshToken = localStorage.getItem(REFRESH_TOKEN_KEY);
+    const refreshToken = getRefreshToken();
 
     // Best-effort server-side logout (blacklist refresh token)
     if (refreshToken) {
@@ -231,29 +176,23 @@ export const AuthContextProvider: React.FC<{ children: React.ReactNode }> = ({ c
       } catch { /* ignore — local cleanup still happens */ }
     }
 
-    if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current);
-    clearTokens();
-    setUserState(null);
+    clearSession();
   }, []);
 
-  const getToken = useCallback(async (): Promise<string | null> => {
-    const token = localStorage.getItem(ACCESS_TOKEN_KEY);
-    if (!token) return null;
-
-    // Check if expired
+  const email = user?.email;
+  const changePassword = useCallback(async (currentPassword: string, newPassword: string) => {
+    if (!email) throw new Error('Not signed in');
+    await fetchApi('/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
+    });
+    // Changing the password revokes every refresh token, so start a new session.
     try {
-      const payload = JSON.parse(atob(token.split('.')[1]));
-      const now = Math.floor(Date.now() / 1000);
-      if (payload.exp && payload.exp < now) {
-        const newToken = await refreshAccessToken();
-        return newToken;
-      }
+      await login(email, newPassword);
     } catch {
-      return null;
+      clearSession(); // password was changed; ProtectedRoute sends the user to /login
     }
-
-    return token;
-  }, [refreshAccessToken]);
+  }, [email, login]);
 
   return (
     <AuthContext.Provider
@@ -264,7 +203,8 @@ export const AuthContextProvider: React.FC<{ children: React.ReactNode }> = ({ c
         isLoading,
         login,
         logout,
-        getToken,
+        changePassword,
+        getToken: getAuthToken,
         refreshAccessToken,
       }}
     >

@@ -17,7 +17,13 @@
     "alerts": "Alerts",
     "navigation": "Navigation",
     "security": "Security",
-    "admin": "Admin"
+    "admin": "Admin",
+    "account": "Account menu",
+    "collapse": "Collapse menu",
+    "expand": "Expand menu",
+    "toggleTheme": "Switch light or dark mode",
+    "toggleLanguage": "Switch language",
+    "menu": "Menu"
   },
   "theme": {
     "light": "Light Mode",
@@ -42,7 +48,8 @@
   "notifications": {
     "title": "Notifications",
     "markAllRead": "Mark all read",
-    "empty": "No notifications"
+    "empty": "No notifications",
+    "open": "Notifications, {{count}} unread"
   },
   "dateRange": {
     "today": "Today",
@@ -62,5 +69,19 @@
     "regenerate": "Regenerate Summary",
     "notGenerated": "No AI summary has been generated yet for this section. Click below to analyze the data.",
     "lastGenerated": "Last generated"
-  }
+  },
+  "login": {
+    "title": "Sign In",
+    "subtitle": "Enter your credentials to access the dashboard.",
+    "email": "Email",
+    "password": "Password",
+    "passwordPlaceholder": "Enter your password",
+    "submitting": "Signing in...",
+    "help": "Contact your administrator if you need an account or have trouble signing in.",
+    "showPassword": "Show password",
+    "hidePassword": "Hide password",
+    "missing": "Please enter both email and password.",
+    "failed": "Login failed. Please try again."
+  },
+  "tagline": "From Chaos to Clarity in Supply Chain Management"
 }

@@ -158,5 +158,12 @@ def require_permission(role: str, permission: str) -> None:
 
 
 def is_at_least_role(user_role: str, required_role: str) -> bool:
-    """Check if user_role is at least as privileged as required_role."""
-    return _role_level(user_role) >= _role_level(required_role)
+    """Check if user_role is at least as privileged as required_role.
+
+    Unknown roles on either side are denied.
+    """
+    user_level = _role_level(user_role)
+    required_level = _role_level(required_role)
+    if user_level < 0 or required_level < 0:
+        return False
+    return user_level >= required_level

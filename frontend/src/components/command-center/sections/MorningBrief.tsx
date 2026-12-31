@@ -29,8 +29,6 @@ function getLocalDate(locale: string): string {
 
 export function MorningBrief({ data }: MorningBriefProps) {
   const { t, i18n } = useTranslation('commandCenter');
-  const forecastStatus =
-    data.forecastAccuracy >= 90 ? 'healthy' : data.forecastAccuracy >= 75 ? 'warning' : 'critical';
   const inventoryStatus =
     data.inventoryHealth >= 90 ? 'healthy' : data.inventoryHealth >= 75 ? 'warning' : 'critical';
 
@@ -81,7 +79,7 @@ export function MorningBrief({ data }: MorningBriefProps) {
 
       {/* Top Priority Callout */}
       {priority && (
-        <div className="border-l-4 border-blue-500 bg-blue-500/5 dark:bg-blue-500/5 rounded-r-lg p-4 mb-6">
+        <div className="border-s-4 border-blue-500 bg-blue-500/5 dark:bg-blue-500/5 rounded-e-lg p-4 mb-6">
           <p className="text-[10px] font-semibold text-blue-600 dark:text-blue-400 uppercase tracking-wider mb-1">
             {t('morningBrief.topPriority')}
           </p>
@@ -94,12 +92,14 @@ export function MorningBrief({ data }: MorningBriefProps) {
       {/* Gauges + Status */}
       <div className="flex flex-col sm:flex-row items-center justify-between gap-6">
         <div className="flex flex-wrap gap-4 sm:gap-8">
-          <HealthGauge
-            value={data.forecastAccuracy}
-            label={t('morningBrief.forecastAccuracy')}
-            status={forecastStatus as 'healthy' | 'warning' | 'critical'}
-            size={100}
-          />
+          {data.forecastAccuracy !== null && (
+            <HealthGauge
+              value={data.forecastAccuracy}
+              label={t('morningBrief.forecastAccuracy')}
+              status={data.forecastStatus === 'healthy' ? 'healthy' : 'warning'}
+              size={100}
+            />
+          )}
           <HealthGauge
             value={data.inventoryHealth}
             label={t('morningBrief.inventoryHealth')}

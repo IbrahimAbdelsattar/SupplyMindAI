@@ -1,782 +1,695 @@
-# -*- coding: utf-8 -*-
-"""
-=============================================================================
-  DEMAND FORECASTING PIPELINE  —  Full Feature Extraction & Model
-=============================================================================
-Output features (per product, per time period):
-  1.  predicted_demand
-  2.  demand_trend            (increasing / stable / decreasing)
-  3.  current_stock
-  4.  stock_risk_level        (low / medium / high)
-  5.  recommended_order_qty
-  6.  supplier_score          (0-100)
-  7.  best_supplier
-  8.  lead_time_days
-  9.  delay_risk              (low / medium / high)
-  10. avg_delay
-  11. profit_margin           (%)
-  12. revenue_forecast
-=============================================================================
+"""Monthly demand forecasting: leak-free features, rolling-origin backtest, model selection.
+
+How a forecast is produced
+--------------------------
+1. Sales are summed per product and calendar month (months without sales count as 0).
+2. Several candidate methods are replayed over the past: for every past month the
+   candidates see only the months before it and predict what follows.
+3. The candidate with the lowest error in the *selection* window is used. Its accuracy
+   is then reported on a later *test* window that played no part in the choice.
+4. The chosen method forecasts the coming months. Confidence and ranges come from the
+   errors measured in step 2, not from a formula.
+
+Every feature describes months strictly before the month being predicted, and the same
+function (`make_features`) builds them for training, backtesting and forecasting.
+
+Run `python demand_forecasting_pipeline.py` to train and write the output files.
 """
 
+from __future__ import annotations
+
 import json
+import logging
 import os
+import tempfile
+from dataclasses import dataclass, field
+from typing import Any, Callable
+
+import joblib
 import numpy as np
 import pandas as pd
-import joblib
 import xgboost as xgb
-from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 
 try:
     import shap
+
     HAS_SHAP = True
 except ImportError:
     HAS_SHAP = False
 
-# ─────────────────────────────────────────────────────────────────────────────
-# PATHS
-# ─────────────────────────────────────────────────────────────────────────────
-DATA_DIR        = os.path.dirname(os.path.abspath(__file__))
+LOGGER = logging.getLogger(__name__)
 
-SALES_PATH      = os.path.join(DATA_DIR, "sales_enriched.csv")
-INVENTORY_PATH  = os.path.join(DATA_DIR, "inventory_enriched.csv")
-PRODUCTION_PATH = os.path.join(DATA_DIR, "production_enriched.csv")
-COMPLIANCE_PATH = os.path.join(DATA_DIR, "demand_compliance.csv")
-MONTHLY_PATH    = os.path.join(DATA_DIR, "monthly_sales.csv")
-MAT_COST_PATH   = os.path.join(DATA_DIR, "product_mat_cost.csv")
+MODELS_DIR = os.path.dirname(os.path.abspath(__file__))
+DATA_DIR = os.path.abspath(os.path.join(MODELS_DIR, "..", "..", "data"))
 
-MODEL_OUT       = os.path.join(DATA_DIR, "demand_model_pipeline.pkl")
-FUTURE_OUT      = os.path.join(DATA_DIR, "future_forecast.csv")
-SHAP_OUT        = os.path.join(DATA_DIR, "shap_summary.csv")
-METRICS_OUT     = os.path.join(DATA_DIR, "model_metrics.json")
+MODEL_OUT = os.path.join(MODELS_DIR, "demand_model_pipeline.pkl")
+FUTURE_OUT = os.path.join(MODELS_DIR, "future_forecast.csv")
+SHAP_OUT = os.path.join(MODELS_DIR, "shap_summary.csv")
+METRICS_OUT = os.path.join(MODELS_DIR, "model_metrics.json")
 
+ARTIFACT_FORMAT = 2
 
-# =============================================================================
-# STEP 1 — LOAD ALL DATASETS
-# =============================================================================
-def load_all_data() -> dict:
-    """Load every CSV and return a dict of raw DataFrames."""
-    print("[1/6] Loading all datasets …")
+MIN_HISTORY = 12  # months a product needs before XGBoost can learn from it
+MIN_TRAIN = 24  # months of history before the first backtest forecast
+TEST_MONTHS = 12  # most recent months, held back for the reported accuracy
+HEADLINE_HORIZON = 3  # accuracy is reported for forecasts 1-3 months ahead
+HORIZON_BUCKETS = ((1, 3), (4, 6), (7, 12), (13, 24), (25, 36))
+MAX_HORIZON = HORIZON_BUCKETS[-1][1]
 
-    sales      = pd.read_csv(SALES_PATH,      parse_dates=["date"])
-    inventory  = pd.read_csv(INVENTORY_PATH,  parse_dates=["date"])
-    production = pd.read_csv(PRODUCTION_PATH, parse_dates=["date"])
-    compliance = pd.read_csv(COMPLIANCE_PATH)
-    monthly    = pd.read_csv(MONTHLY_PATH)
-    mat_cost   = pd.read_csv(MAT_COST_PATH)
+NAIVE = "last_month"  # reference only: "next month equals this month"
+# Order matters on ties: the simpler method wins.
+CANDIDATES = ("product_average", "seasonal_average", "blend", "xgboost")
+USES_XGBOOST = {"blend", "xgboost"}
 
-    for df in [compliance, monthly]:
-        df["period"] = pd.to_datetime(df["ym"])
-
-    print(f"   sales      : {sales.shape}")
-    print(f"   inventory  : {inventory.shape}")
-    print(f"   production : {production.shape}")
-    print(f"   compliance : {compliance.shape}")
-    print(f"   monthly    : {monthly.shape}")
-    print(f"   mat_cost   : {mat_cost.shape}")
-
-    return dict(
-        sales=sales, inventory=inventory, production=production,
-        compliance=compliance, monthly=monthly, mat_cost=mat_cost,
-    )
-
-
-# =============================================================================
-# STEP 2 — BUILD MONTHLY BASE TABLE
-# =============================================================================
-def build_monthly_base(data: dict) -> pd.DataFrame:
-    """Merge all sources into one monthly table per product."""
-    print("[2/6] Building monthly base table …")
-
-    monthly    = data["monthly"].copy()
-    compliance = data["compliance"].copy()
-    mat_cost   = data["mat_cost"].copy()
-
-    # ── Monthly inventory snapshot (last day of each month) ─────────────────
-    inv = data["inventory"].copy()
-    inv["ym"] = inv["date"].dt.to_period("M").astype(str)
-    inv_monthly = (
-        inv.sort_values("date")
-           .groupby(["ym", "product_id"])
-           .agg(
-               current_stock    = ("stock",            "last"),
-               avg_daily_demand = ("avg_daily_demand",  "mean"),
-               coverage_days    = ("coverage_days",     "mean"),
-           )
-           .reset_index()
-    )
-
-    # ── Monthly production stats ─────────────────────────────────────────────
-    prod = data["production"].copy()
-    prod["ym"] = prod["date"].dt.to_period("M").astype(str)
-    prod_monthly = (
-        prod.groupby(["ym", "product_id"])
-            .agg(
-                utilization_pct = ("utilization_pct", "mean"),
-                efficiency_pct  = ("efficiency_pct",  "mean"),
-                avg_delay_days  = ("delay",            "mean"),   # 0/1 daily flag
-                delay_rate      = ("is_delayed",       "mean"),   # fraction of days delayed
-                planned_total   = ("planned",          "sum"),
-                actual_total    = ("actual",           "sum"),
-            )
-            .reset_index()
-    )
-
-    # ── Monthly sales extras (margin + best client) ──────────────────────────
-    sales = data["sales"].copy()
-    sales["ym"] = sales["date"].dt.to_period("M").astype(str)
-
-    sales_extras = (
-        sales.groupby(["ym", "product_id"])
-             .agg(avg_margin_pct = ("margin_pct", "mean"))
-             .reset_index()
-    )
-
-    best_supplier = (
-        sales.groupby(["ym", "product_id", "client"])["revenue"]
-             .sum().reset_index()
-             .sort_values("revenue", ascending=False)
-             .drop_duplicates(subset=["ym", "product_id"])
-             .rename(columns={"client": "best_supplier"})
-             [["ym", "product_id", "best_supplier"]]
-    )
-
-    # ── Material cost ─────────────────────────────────────────────────────────
-    mat_cost = mat_cost.rename(columns={"total_material_cost": "unit_mat_cost"})
-
-    # ── Merge (monthly already has avg_price & n_transactions) ───────────────
-    base = monthly.copy()   # 660 rows; has: avg_price, n_transactions, monthly_qty …
-
-    base = base.merge(
-        compliance[["ym", "product_id", "compliance_pct"]],
-        on=["ym", "product_id"], how="left"
-    )
-    base = base.merge(inv_monthly,  on=["ym", "product_id"], how="left")
-    base = base.merge(prod_monthly, on=["ym", "product_id"], how="left")
-    base = base.merge(sales_extras, on=["ym", "product_id"], how="left")
-    base = base.merge(best_supplier, on=["ym", "product_id"], how="left")
-    base = base.merge(mat_cost[["product_id", "unit_mat_cost"]],
-                      on="product_id", how="left")
-
-    base = base.sort_values(["product_id", "period"]).reset_index(drop=True)
-
-    print(f"   Base table: {base.shape}  |  columns: {base.columns.tolist()}")
-    return base
-
-
-# =============================================================================
-# STEP 3 — FEATURE ENGINEERING
-# =============================================================================
-def _rolling_slope(series: pd.Series, window: int = 3) -> pd.Series:
-    """Rolling OLS slope over the last `window` observations."""
-    vals    = series.values
-    results = np.full(len(vals), np.nan)
-    xs      = np.arange(window)
-    for i in range(window - 1, len(vals)):
-        y = vals[i - window + 1: i + 1]
-        if not np.isnan(y).any():
-            results[i] = np.polyfit(xs, y, 1)[0]
-    return pd.Series(results, index=series.index)
-
-
-def engineer_features(base: pd.DataFrame) -> pd.DataFrame:
-    """Create all ML features + derived business output columns."""
-    print("[3/6] Engineering features …")
-
-    df = base.copy()
-
-    # ── Time features ────────────────────────────────────────────────────────
-    df["month"]     = df["period"].dt.month
-    df["quarter"]   = df["period"].dt.quarter
-    df["year"]      = df["period"].dt.year
-    df["is_q4"]     = (df["quarter"] == 4).astype(int)
-    df["month_sin"] = np.sin(2 * np.pi * df["month"] / 12)
-    df["month_cos"] = np.cos(2 * np.pi * df["month"] / 12)
-
-    # ── Lag & rolling demand ──────────────────────────────────────────────────
-    grp = df.groupby("product_id")["monthly_qty"]
-
-    for lag in [1, 2, 3, 6, 12]:
-        df[f"lag_{lag}"] = grp.shift(lag)
-
-    df["rolling_mean_3"] = grp.shift(1).transform(lambda x: x.rolling(3,  min_periods=1).mean())
-    df["rolling_mean_6"] = grp.shift(1).transform(lambda x: x.rolling(6,  min_periods=1).mean())
-    df["rolling_std_3"]  = grp.shift(1).transform(lambda x: x.rolling(3,  min_periods=1).std().fillna(0))
-    df["rolling_max_3"]  = grp.shift(1).transform(lambda x: x.rolling(3,  min_periods=1).max())
-    df["rolling_min_3"]  = grp.shift(1).transform(lambda x: x.rolling(3,  min_periods=1).min())
-    df["ewma_3"]         = grp.shift(1).transform(lambda x: x.ewm(span=3, min_periods=1).mean())
-    df["ewma_6"]         = grp.shift(1).transform(lambda x: x.ewm(span=6, min_periods=1).mean())
-    df["momentum"]       = df["ewma_3"] - df["ewma_6"]
-
-    # Price lag (avg_price is already in monthly)
-    df["price_lag_1"] = df.groupby("product_id")["avg_price"].shift(1)
-
-    # ── Demand trend (slope of last 3 months) ────────────────────────────────
-    df["demand_slope"] = (
-        df.groupby("product_id")["monthly_qty"]
-          .transform(lambda s: _rolling_slope(s, window=3))
-    )
-
-    def slope_label(v):
-        if pd.isna(v):   return "stable"
-        if v >  50:      return "increasing"
-        if v < -50:      return "decreasing"
-        return "stable"
-
-    df["demand_trend"] = df["demand_slope"].map(slope_label)
-
-    # ── Stock risk level ─────────────────────────────────────────────────────
-    def cov_to_risk(d):
-        if pd.isna(d) or d < 5:   return "high"
-        if d < 10:                 return "medium"
-        return "low"
-
-    df["stock_risk_level"] = df["coverage_days"].map(cov_to_risk)
-
-    # ── Delay risk ───────────────────────────────────────────────────────────
-    def rate_to_risk(r):
-        if pd.isna(r):  return "medium"
-        if r > 0.70:    return "high"
-        if r > 0.30:    return "medium"
-        return "low"
-
-    df["delay_risk"] = df["delay_rate"].map(rate_to_risk)
-
-    # ── Supplier score (0–100) ───────────────────────────────────────────────
-    # Compliance: clip raw % at 200 -> normalise to 0-100
-    df["compliance_score"]  = df["compliance_pct"].clip(upper=200) / 2
-    df["efficiency_score"]  = df["efficiency_pct"].fillna(95)
-    df["reliability_score"] = (1 - df["delay_rate"].fillna(0.5)) * 100
-
-    df["supplier_score"] = (
-        0.40 * df["compliance_score"] +
-        0.35 * df["efficiency_score"] +
-        0.25 * df["reliability_score"]
-    ).clip(0, 100).round(2)
-
-    # ── Lead time days (base 7 days + production-delay contribution) ─────────
-    # avg_delay_days here = average fraction of days delayed per month (0-1 scale)
-    df["lead_time_days"] = (df["avg_delay_days"].fillna(0) * 30 + 7).round(1)
-
-    # ── Profit margin ─────────────────────────────────────────────────────────
-    df["profit_margin"] = df["avg_margin_pct"].fillna(
-        df.groupby("product_id")["avg_margin_pct"].transform("median")
-    ).round(2)
-
-    # ── Forward-fill remaining numeric NaNs within each product ──────────────
-    num_cols = df.select_dtypes(include=np.number).columns.tolist()
-    df[num_cols] = (
-        df.groupby("product_id")[num_cols]
-          .transform(lambda x: x.ffill().bfill().fillna(x.median()))
-    )
-
-    print(f"   Features engineered. Shape: {df.shape}  |  columns: {len(df.columns)}")
-    return df
-
-
-# =============================================================================
-# STEP 4 — TRAIN XGBoost MODEL
-# =============================================================================
 FEATURE_COLS = [
-    # Time
-    "month", "quarter", "year", "is_q4", "month_sin", "month_cos",
-    # Demand lags
-    "lag_1", "lag_2", "lag_3", "lag_6", "lag_12",
-    # Rolling / EWMA
-    "rolling_mean_3", "rolling_mean_6", "rolling_std_3",
-    "rolling_max_3",  "rolling_min_3",
-    "ewma_3", "ewma_6", "momentum",
-    # Operations
-    "utilization_pct", "efficiency_pct", "planned_total", "actual_total",
-    # Inventory
-    "current_stock", "avg_daily_demand", "coverage_days",
-    # Business
-    "compliance_pct", "supplier_score",
-    "avg_price", "price_lag_1",
-    "n_transactions", "unit_mat_cost",
+    "month", "month_sin", "month_cos",
+    "lag_1", "lag_2", "lag_3", "lag_12",
+    "mean_3", "mean_6", "mean_12", "std_12",
+    "level",
 ]
 
-TARGET = "monthly_qty"
-
-
-def train_model(df: pd.DataFrame):
-    """Time-series train/test split -> XGBoost -> evaluate -> save."""
-    print("[4/6] Training XGBoost model …")
-
-    df_model = df.dropna(subset=FEATURE_COLS + [TARGET]).copy()
-
-    # Last 6 months = hold-out test set
-    split_date = df_model["period"].max() - pd.DateOffset(months=6)
-    train = df_model[df_model["period"] <= split_date]
-    test  = df_model[df_model["period"] >  split_date]
-
-    X_train, y_train = train[FEATURE_COLS], train[TARGET]
-    X_test,  y_test  = test[FEATURE_COLS],  test[TARGET]
-
-    print(f"   Train: {len(train)} rows | Test: {len(test)} rows")
-
-    model = xgb.XGBRegressor(
-        objective              = "reg:tweedie",
-        tweedie_variance_power = 1.4,
-        n_estimators           = 1500,
-        learning_rate          = 0.02,
-        max_depth              = 5,
-        subsample              = 0.85,
-        colsample_bytree       = 0.85,
-        reg_alpha              = 5,
-        reg_lambda             = 1,
-        min_child_weight       = 3,
-        early_stopping_rounds  = 100,   # XGBoost 3.x: set on constructor
-        random_state           = 42,
-        n_jobs                 = -1,
-    )
-
-    model.fit(
-        X_train, y_train,
-        eval_set = [(X_test, y_test)],
-        verbose  = False,
-    )
-
-    # ── Metrics ──────────────────────────────────────────────────────────────
-    preds = np.maximum(0, model.predict(X_test))
-    mae   = mean_absolute_error(y_test, preds)
-    rmse  = np.sqrt(mean_squared_error(y_test, preds))
-    r2    = r2_score(y_test, preds)
-    wape  = np.sum(np.abs(y_test - preds)) / np.sum(y_test)
-
-    print("\n" + "="*48)
-    print("  MODEL EVALUATION  (last-6-months hold-out)")
-    print("="*48)
-    print(f"  MAE   (avg units error)  : {mae:>10.2f}")
-    print(f"  RMSE  (spike penalty)    : {rmse:>10.2f}")
-    print(f"  WAPE  (accuracy index)   : {wape:>10.2%}")
-    print(f"  R²    (explained var.)   : {r2:>10.4f}")
-    print("="*48)
-
-    joblib.dump(model, MODEL_OUT)
-    print(f"\n  Model saved -> {MODEL_OUT}\n")
-
-    # Persist metrics to JSON so MLOps page can display real values
-    metrics_data = {
-        "trained_at": pd.Timestamp.now().isoformat(),
-        "mae": round(float(mae), 2),
-        "rmse": round(float(rmse), 2),
-        "r2": round(float(r2), 4),
-        "wape": round(float(wape), 4),
-        "accuracy_pct": round(float((1 - wape) * 100), 2),
-        "train_rows": int(len(train)),
-        "test_rows": int(len(test)),
-        "split_date": str(split_date.date()),
-    }
-    with open(METRICS_OUT, "w") as f:
-        json.dump(metrics_data, f, indent=2)
-    print(f"  Metrics saved -> {METRICS_OUT}")
-
-    # Store model metrics for confidence calculation
-    model.mae_  = mae
-    model.rmse_ = rmse
-
-    # ── SHAP Explainability ──────────────────────────────────────────────────
-    _compute_and_save_shap(model, X_test, df_model)
-
-    return model
-
-
-def _compute_and_save_shap(model, X_test: pd.DataFrame, df_full: pd.DataFrame) -> None:
-    """Compute SHAP values and save global feature importance summary."""
-    if not HAS_SHAP:
-        print("  [SHAP] shap package not installed — skipping SHAP analysis")
-        return
-
-    print("[SHAP] Computing SHAP feature importances …")
-    try:
-        explainer = shap.TreeExplainer(model)
-        shap_values = explainer.shap_values(X_test)
-
-        # Global feature importance: mean |SHAP| per feature
-        mean_abs_shap = np.abs(shap_values).mean(axis=0)
-        shap_df = pd.DataFrame({
-            "feature": FEATURE_COLS,
-            "importance": mean_abs_shap,
-            "direction": [
-                "positive" if shap_values[:, i].mean() > 0 else "negative"
-                for i in range(len(FEATURE_COLS))
-            ],
-        }).sort_values("importance", ascending=False).reset_index(drop=True)
-
-        shap_df.to_csv(SHAP_OUT, index=False)
-        print(f"  [SHAP] Saved -> {SHAP_OUT}")
-        print(f"  [SHAP] Top 5 features:")
-        for _, row in shap_df.head(5).iterrows():
-            print(f"    - {row['feature']}: {row['importance']:.4f} ({row['direction']})")
-    except Exception as exc:
-        print(f"  [SHAP] Failed: {exc}")
+FORECAST_COLUMNS = [
+    "product_id", "period", "predicted_demand", "confidence_level", "demand_trend",
+    "current_stock", "stock_risk_level", "recommended_order_qty", "supplier_score",
+    "best_supplier", "lead_time_days", "delay_risk", "avg_delay", "profit_margin",
+    "revenue_forecast", "demand_low", "demand_high",
+]
 
 
 # =============================================================================
-# STEP 5 — FUTURE FORECAST (next N months per product)
+# DATA
 # =============================================================================
-def forecast_future(
-    df: pd.DataFrame, model, n_months: int = 3, *, start_period: pd.Period | None = None
-) -> pd.DataFrame:
-    """
-    Iteratively predict next n_months for every product.
-    Each predicted value feeds the next period's lag features.
-    Returns 12 features + confidence_level for certainty.
-    """
-    print(f"[5/5] Rolling forecast: next {n_months} months per product …")
+@dataclass
+class History:
+    """Monthly demand of one product, from its first sale to the last complete month."""
 
-    all_future = []
+    start: pd.Period
+    demand: np.ndarray
 
-    for pid in sorted(df["product_id"].unique()):
-        hist = df[df["product_id"] == pid].sort_values("period").copy()
-        if len(hist) < 3:
+    @property
+    def end(self) -> pd.Period:
+        return self.start + len(self.demand) - 1
+
+
+def _read(name: str, **kwargs) -> pd.DataFrame:
+    return pd.read_csv(os.path.join(DATA_DIR, name), **kwargs)
+
+
+def load_sales() -> pd.DataFrame:
+    sales = _read("sales_daily.csv", parse_dates=["date"])
+    sales["qty"] = pd.to_numeric(sales["qty"], errors="coerce").fillna(0)
+    return sales.dropna(subset=["date"])
+
+
+def monthly_histories(sales: pd.DataFrame) -> dict[str, History]:
+    """Total demand per product and calendar month; months without sales are 0.
+
+    A final month that is still in progress is dropped, because a partial total would
+    look like a collapse in demand.
+    """
+    if sales.empty:
+        return {}
+    last_day = sales["date"].max()
+    last = last_day.to_period("M")
+    if last_day.day < last.days_in_month - 2:
+        last -= 1
+
+    periods = sales["date"].dt.to_period("M")
+    totals = sales.groupby([sales["product_id"].astype(str), periods])["qty"].sum()
+    histories = {}
+    for product_id in totals.index.get_level_values(0).unique():
+        series = totals.loc[product_id]
+        start = series.index.min()
+        if start > last:
             continue
+        full = series.reindex(pd.period_range(start, last, freq="M"), fill_value=0)
+        histories[str(product_id)] = History(start, full.to_numpy(dtype=float))
+    return histories
 
-        qty_hist  = hist["monthly_qty"].tolist()
-        last_row  = hist.iloc[-1]
-        last_per  = last_row["period"]
 
-        # Data completeness score (more historical data = higher confidence)
-        data_completeness = min(len(hist) / 24, 1.0)  # 24 months = full confidence
+def product_facts(sales: pd.DataFrame) -> dict[str, dict[str, Any]]:
+    """Stock, price, margin and supply facts per product, straight from the data files."""
+    inventory = _read("inventory.csv", parse_dates=["date"]).sort_values("date")
+    stock = inventory.groupby("product_id")["stock"].last()
 
-        # Carry-forward static / slowly-changing features
-        avg_price     = last_row["avg_price"]
-        current_stock = last_row["current_stock"]
-        util          = last_row["utilization_pct"]
-        eff           = last_row["efficiency_pct"]
-        compliance    = last_row["compliance_pct"]
-        sup_score     = last_row["supplier_score"]
-        best_sup      = last_row["best_supplier"]
-        lead_time     = last_row["lead_time_days"]
-        delay_risk    = last_row["delay_risk"]
-        avg_delay     = last_row["avg_delay_days"]
-        margin        = last_row["profit_margin"]
-        n_trans       = last_row["n_transactions"]
-        unit_mat      = last_row["unit_mat_cost"]
-        planned       = last_row["planned_total"]
-        actual_t      = last_row["actual_total"]
-        avg_dd        = last_row["avg_daily_demand"]
-        cov_days      = last_row["coverage_days"]
-        p_lag1_price  = last_row["avg_price"]      # price lag approximation
+    supply = (
+        _read("bom.csv")
+        .merge(_read("raw_materials.csv"), on="material_id", how="left")
+        .merge(_read("suppliers.csv"), on="supplier_id", how="left")
+    )
+    supply["cost"] = supply["qty"] * supply["unit_cost"]
 
-        first_step = 1
-        if start_period is not None:
-            first_step = max(1, start_period.ordinal - last_per.to_period("M").ordinal)
+    recent = sales[sales["date"] > sales["date"].max() - pd.DateOffset(months=12)]
+    totals = recent.groupby("product_id")[["qty", "revenue"]].sum()
 
-        for step in range(1, first_step + n_months):
-            fp = last_per + pd.DateOffset(months=step)
-            m  = fp.month
-            q  = (m - 1) // 3 + 1
-            yr = fp.year
+    facts = {}
+    for product_id in sales["product_id"].astype(str).unique():
+        parts = supply[supply["product_id"] == product_id].dropna(subset=["lead_time_days"])
+        cost = float(parts["cost"].sum())
+        price = 0.0
+        if product_id in totals.index and totals.at[product_id, "qty"] > 0:
+            price = float(totals.at[product_id, "revenue"] / totals.at[product_id, "qty"])
 
-            n = len(qty_hist)
-            lag1  = qty_hist[-1]
-            lag2  = qty_hist[-2]  if n >= 2  else lag1
-            lag3  = qty_hist[-3]  if n >= 3  else lag1
-            lag6  = qty_hist[-6]  if n >= 6  else lag1
-            lag12 = qty_hist[-12] if n >= 12 else lag1
-
-            rm3  = np.mean(qty_hist[-3:])
-            rm6  = np.mean(qty_hist[-6:])
-            rs3  = float(np.std(qty_hist[-3:])) if n >= 3 else 0.0
-            rmax = float(np.max(qty_hist[-3:]))
-            rmin = float(np.min(qty_hist[-3:]))
-
-            a3    = 2 / (3 + 1)
-            a6    = 2 / (6 + 1)
-            ewma3 = lag1 * a3 + lag2 * (1 - a3)
-            ewma6 = lag1 * a6 + lag2 * (1 - a6)
-            mom   = ewma3 - ewma6
-
-            row = [[
-                m, q, yr, int(q == 4),
-                np.sin(2 * np.pi * m / 12),
-                np.cos(2 * np.pi * m / 12),
-                lag1, lag2, lag3, lag6, lag12,
-                rm3, rm6, rs3, rmax, rmin,
-                ewma3, ewma6, mom,
-                util, eff, planned, actual_t,
-                current_stock, avg_dd, cov_days,
-                compliance, sup_score,
-                avg_price, p_lag1_price,
-                n_trans, unit_mat,
-            ]]
-
-            pred = max(0, round(float(model.predict(row)[0])))
-            qty_hist.append(pred)
-
-            if step < first_step:
-                continue
-
-            # Demand trend from the last 3 predicted values
-            recent = qty_hist[-3:]
-            slope  = np.polyfit(range(len(recent)), recent, 1)[0] if len(recent) == 3 else 0
-            trend  = ("increasing" if slope > 50 else
-                      ("decreasing" if slope < -50 else "stable"))
-
-            # Confidence Level (0-100): Based on data completeness and forecast horizon
-            # Closer predictions = higher confidence; further out = lower confidence
-            horizon_penalty = 0.05 * step  # -5% per month into future
-            confidence_level = round(
-                (data_completeness * 100) * (1 - horizon_penalty), 1
+        fact = {
+            "current_stock": max(0, int(stock.get(product_id, 0))),
+            "price": price,
+            "profit_margin": round((1 - cost / price) * 100, 2) if price > 0 else 0.0,
+            "best_supplier": "Unknown",
+            "supplier_score": 0.0,
+            "lead_time_days": 0.0,
+            "delay_risk": "unknown",
+            "avg_delay": 0.0,
+        }
+        if not parts.empty:
+            best = parts.loc[parts["reliability"].idxmax()]
+            weakest = float(parts["reliability"].min())
+            # Assembly waits for the slowest material, so the longest lead time counts.
+            fact.update(
+                best_supplier=str(best["supplier_name"]),
+                supplier_score=round(float(best["reliability"]) * 100, 2),
+                lead_time_days=float(parts["lead_time_days"].max()),
+                delay_risk="high" if weakest < 0.75 else "medium" if weakest < 0.85 else "low",
+                # The data has no delivery dates. This is the expected slip implied by
+                # each supplier's reliability score, for the worst material.
+                avg_delay=round(
+                    float((parts["lead_time_days"] * (1 - parts["reliability"])).max()), 2
+                ),
             )
-            confidence_level = max(50, min(100, confidence_level))  # Clamp between 50-100
-
-            safety   = rs3 * 1.65
-            reorder  = max(0, round(pred + safety - current_stock))
-            rev_fc   = round(pred * avg_price, 2)
-
-            all_future.append({
-                "product_id"            : pid,
-                "period"                : fp.strftime("%Y-%m"),
-                "predicted_demand"      : pred,
-                "confidence_level"      : confidence_level,
-                "demand_trend"          : trend,
-                "current_stock"         : int(current_stock),
-                "stock_risk_level"      : ("high"   if cov_days < 5  else
-                                           ("medium" if cov_days < 10 else "low")),
-                "recommended_order_qty" : reorder,
-                "supplier_score"        : round(sup_score, 2),
-                "best_supplier"         : best_sup,
-                "lead_time_days"        : round(lead_time, 1),
-                "delay_risk"            : delay_risk,
-                "avg_delay"             : round(avg_delay * 30, 2),  # convert to days
-                "profit_margin"         : round(margin, 2),
-                "revenue_forecast"      : rev_fc,
-            })
-
-    future_df = pd.DataFrame(all_future)
-    if start_period is None:
-        future_df.to_csv(FUTURE_OUT, index=False)
-        print(f"   Saved -> {FUTURE_OUT}  |  shape: {future_df.shape}")
-    return future_df
+        facts[product_id] = fact
+    return facts
 
 
 # =============================================================================
-# ForecastModel — the model AND all 12 features come out together
+# FEATURES
 # =============================================================================
+def make_features(history: np.ndarray, month: int) -> list[float]:
+    """Features for predicting the month right after `history`.
+
+    `history` must end with the month before the target. Demand features are relative to
+    the product's own average so that products of different size share one model.
+    """
+    level = float(np.mean(history))
+    scale = level if level > 0 else 1.0
+    lag_12 = history[-12] if len(history) >= 12 else level
+    return [
+        month,
+        np.sin(2 * np.pi * month / 12),
+        np.cos(2 * np.pi * month / 12),
+        history[-1] / scale,
+        history[-2] / scale if len(history) >= 2 else 1.0,
+        history[-3] / scale if len(history) >= 3 else 1.0,
+        lag_12 / scale,
+        np.mean(history[-3:]) / scale,
+        np.mean(history[-6:]) / scale,
+        np.mean(history[-12:]) / scale,
+        np.std(history[-12:]) / scale,
+        level,
+    ]
+
+
+def training_table(histories: dict[str, History]) -> tuple[pd.DataFrame, np.ndarray]:
+    """One row per product and month; the target is demand relative to the past average."""
+    rows, targets = [], []
+    for _, item in sorted(histories.items()):
+        for i in range(MIN_HISTORY, len(item.demand)):
+            past = item.demand[:i]
+            level = float(np.mean(past))
+            if level <= 0:
+                continue
+            rows.append(make_features(past, (item.start + i).month))
+            targets.append(item.demand[i] / level)
+    return pd.DataFrame(rows, columns=FEATURE_COLS), np.array(targets, dtype=float)
+
+
+# =============================================================================
+# CANDIDATE METHODS
+# =============================================================================
+@dataclass
+class Fitted:
+    """What the candidate methods learn from the histories they are allowed to see."""
+
+    booster: Any = None
+    season: dict[int, float] = field(default_factory=dict)
+
+
+def fit_candidates(histories: dict[str, History], *, with_booster: bool = True) -> Fitted:
+    features, target = training_table(histories)
+    booster = None
+    if with_booster and len(features) >= 24:
+        # Small, strongly regularised trees and a fixed size: there are only a few hundred
+        # rows, and no early stopping means no peeking at later months.
+        booster = xgb.XGBRegressor(
+            n_estimators=120,
+            learning_rate=0.04,
+            max_depth=2,
+            subsample=0.8,
+            colsample_bytree=0.8,
+            min_child_weight=10,
+            reg_lambda=10,
+            random_state=42,
+        )
+        booster.fit(features, target)
+
+    by_month: dict[int, list[float]] = {}
+    for item in histories.values():
+        level = float(np.mean(item.demand)) if len(item.demand) else 0.0
+        if level <= 0:
+            continue
+        for i, value in enumerate(item.demand):
+            by_month.setdefault((item.start + i).month, []).append(value / level)
+    # Halfway between "no season" and the observed pattern, since a few years of data
+    # exaggerate month-to-month differences.
+    season = {m: 1 + 0.5 * (float(np.mean(v)) - 1) for m, v in by_month.items()}
+    return Fitted(booster, season)
+
+
+def _xgboost_paths(items: list[History], steps: int, fitted: Fitted) -> list[np.ndarray]:
+    """Month by month, feeding each prediction back in as history for the next one."""
+    histories = [list(item.demand) for item in items]
+    for _ in range(steps):
+        rows = [
+            make_features(np.array(h), (item.start + len(h)).month)
+            for h, item in zip(histories, items)
+        ]
+        ratios = fitted.booster.predict(pd.DataFrame(rows, columns=FEATURE_COLS))
+        for h, ratio in zip(histories, ratios):
+            h.append(max(0.0, float(ratio)) * float(np.mean(h)))
+    return [np.array(h[len(item.demand):]) for h, item in zip(histories, items)]
+
+
+def predict_paths(
+    method: str, items: list[History], steps: int, fitted: Fitted
+) -> list[np.ndarray]:
+    """Forecast the `steps` months after each history with one method."""
+    if not items:
+        return []
+    if method == NAIVE:
+        return [np.full(steps, item.demand[-1]) for item in items]
+    averages = [np.full(steps, float(np.mean(item.demand))) for item in items]
+    if method == "product_average":
+        return averages
+    if method == "seasonal_average":
+        return [
+            avg * [fitted.season.get((item.end + s).month, 1.0) for s in range(1, steps + 1)]
+            for avg, item in zip(averages, items)
+        ]
+    if method in USES_XGBOOST:
+        if fitted.booster is None:
+            return averages
+        paths = _xgboost_paths(items, steps, fitted)
+        if method == "xgboost":
+            return paths
+        return [(avg + path) / 2 for avg, path in zip(averages, paths)]
+    raise ValueError(f"Unknown forecasting method: {method}")
+
+
+# =============================================================================
+# BACKTEST
+# =============================================================================
+def backtest(histories: dict[str, History]) -> pd.DataFrame:
+    """Replay the past: forecast from every month using only the months before it."""
+    if not histories:
+        return pd.DataFrame(columns=["method", "product_id", "period", "horizon", "actual", "predicted"])
+    first = min(item.start for item in histories.values())
+    last = max(item.end for item in histories.values())
+    records = []
+    for origin in pd.period_range(first + MIN_TRAIN - 1, last - 1, freq="M"):
+        visible = {
+            pid: History(item.start, item.demand[: origin.ordinal - item.start.ordinal + 1])
+            for pid, item in histories.items()
+            if origin.ordinal - item.start.ordinal + 1 >= MIN_HISTORY
+        }
+        if not visible:
+            continue
+        fitted = fit_candidates(visible)
+        steps = min(MAX_HORIZON, last.ordinal - origin.ordinal)
+        ids, items = list(visible), list(visible.values())
+        for method in (NAIVE, *CANDIDATES):
+            for pid, path in zip(ids, predict_paths(method, items, steps, fitted)):
+                seen = len(visible[pid].demand)
+                actual = histories[pid].demand[seen: seen + steps]
+                for h, (real, guess) in enumerate(zip(actual, path), start=1):
+                    records.append((method, pid, origin + h, h, real, guess))
+    return pd.DataFrame(
+        records, columns=["method", "product_id", "period", "horizon", "actual", "predicted"]
+    )
+
+
+def wape(rows: pd.DataFrame) -> float | None:
+    """Sum of absolute errors divided by sum of actual demand."""
+    total = float(rows["actual"].sum())
+    if rows.empty or total <= 0:
+        return None
+    return float((rows["actual"] - rows["predicted"]).abs().sum() / total)
+
+
+def accuracy(error: float | None) -> float | None:
+    return None if error is None else round(max(0.0, 1 - error) * 100, 2)
+
+
+@dataclass
+class Evaluation:
+    method: str
+    metrics: dict[str, Any]
+    product_wape: dict[str, float]
+    product_rmse: dict[str, float]
+    product_range: dict[str, tuple[float, float]]
+    horizon_factor: list[tuple[int, int, float]]
+
+
+def evaluate(results: pd.DataFrame, data_through: pd.Period) -> Evaluation:
+    """Choose a method on the older months, then measure it on the newest ones."""
+    near = results[results["horizon"] <= HEADLINE_HORIZON]
+    test_from = data_through - TEST_MONTHS + 1
+    selection = near[near["period"] < test_from]
+    test = near[near["period"] >= test_from]
+
+    scores = {m: wape(selection[selection["method"] == m]) for m in CANDIDATES}
+    known = {m: s for m, s in scores.items() if s is not None}
+    method = min(known, key=known.get) if known else CANDIDATES[0]
+
+    chosen = results[results["method"] == method]
+    chosen_near = chosen[chosen["horizon"] <= HEADLINE_HORIZON]
+    chosen_test = test[test["method"] == method]
+    test_wape = wape(chosen_test)
+    naive_wape = wape(test[test["method"] == NAIVE])
+    errors = chosen_test["actual"] - chosen_test["predicted"]
+
+    # Error growth with distance. It never shrinks: a forecast further out cannot be
+    # treated as more certain because of a lucky sample.
+    base = wape(chosen_near)
+    factors, horizons, factor = [], [], 1.0
+    for low, high in HORIZON_BUCKETS:
+        error = wape(chosen[chosen["horizon"].between(low, high)])
+        if error is None or not base:
+            break
+        reach = min(high, int(chosen["horizon"].max()))
+        factor = max(factor, error / base)
+        factors.append((low, reach, factor))
+        horizons.append({"from": low, "to": reach, "accuracy_pct": accuracy(error)})
+
+    product_wape, product_rmse, product_range = {}, {}, {}
+    for pid, rows in chosen_near.groupby("product_id"):
+        error = wape(rows)
+        if error is None:
+            continue
+        product_wape[pid] = error
+        product_rmse[pid] = float(np.sqrt(((rows["actual"] - rows["predicted"]) ** 2).mean()))
+        ratio = rows["actual"] / rows["predicted"].where(rows["predicted"] > 0)
+        if ratio.notna().any():
+            product_range[pid] = (float(ratio.quantile(0.1)), float(ratio.quantile(0.9)))
+
+    history = []
+    for period, rows in near.groupby("period"):
+        history.append({
+            "period": str(period),
+            "accuracy_pct": accuracy(wape(rows[rows["method"] == method])),
+            "baseline_accuracy_pct": accuracy(wape(rows[rows["method"] == NAIVE])),
+            "in_test": bool(period >= test_from),
+        })
+
+    def _round(value: float | None, digits: int) -> float | None:
+        return None if value is None or not np.isfinite(value) else round(float(value), digits)
+
+    metrics = {
+        "trained_at": pd.Timestamp.now(tz="UTC").isoformat(timespec="seconds"),
+        "method": method,
+        "data_through": str(data_through),
+        "horizon_months": HEADLINE_HORIZON,
+        "wape": _round(test_wape, 4),
+        "accuracy_pct": accuracy(test_wape),
+        "mae": _round(errors.abs().mean(), 2) if len(errors) else None,
+        "rmse": _round(np.sqrt((errors ** 2).mean()), 2) if len(errors) else None,
+        "bias_pct": _round(-errors.sum() / chosen_test["actual"].sum() * 100, 2) if test_wape is not None else None,
+        "baseline": {
+            "method": NAIVE,
+            "wape": _round(naive_wape, 4),
+            "accuracy_pct": accuracy(naive_wape),
+        },
+        "test_from": str(test_from),
+        "test_rows": int(len(chosen_test)),
+        "selection_rows": int(len(selection[selection["method"] == method])),
+        "candidates": [
+            {
+                "method": m,
+                "selection_wape": _round(scores[m], 4),
+                "test_wape": _round(wape(test[test["method"] == m]), 4),
+            }
+            for m in CANDIDATES
+        ],
+        "accuracy_by_horizon": horizons,
+        "backtest": history,
+    }
+    return Evaluation(method, metrics, product_wape, product_rmse, product_range, factors)
+
+
+# =============================================================================
+# FORECAST
+# =============================================================================
+def demand_trend(demand: np.ndarray) -> str:
+    """Direction of the last 12 months, or "stable" when it is within normal noise."""
+    recent = demand[-12:]
+    n = len(recent)
+    if n < 6 or np.std(recent) == 0:
+        return "stable"
+    x = np.arange(n) - (n - 1) / 2
+    slope = float((x * recent).sum() / (x ** 2).sum())
+    residual = recent - recent.mean() - slope * x
+    error = float(np.sqrt((residual ** 2).sum() / (n - 2) / (x ** 2).sum()))
+    if abs(slope) <= 2 * error:
+        return "stable"
+    return "increasing" if slope > 0 else "decreasing"
+
+
+def _write_atomic(path: str, write: Callable[[str], None]) -> None:
+    """Write next to the target and swap, so readers never see a half-written file."""
+    handle, temporary = tempfile.mkstemp(dir=os.path.dirname(path), suffix=".tmp")
+    os.close(handle)
+    try:
+        write(temporary)
+        os.chmod(temporary, 0o644)
+        os.replace(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+
+
 class ForecastModel:
-    """
-    A self-contained forecasting model object.
-    Train once, then call .predict() to get ALL 12 features + confidence_level.
+    """Train once with `fit()` or restore with `load()`, then call `predict()`.
 
-    ── USAGE EXAMPLES ─────────────────────────────────────────────────────
-
-    Option A: Load pre-trained model
-    --------------------------------
-        from demand_forecasting_pipeline import ForecastModel
-
-        model = ForecastModel.load()         # fast, no retraining
-        result = model.predict("BL_KIT", n_months=3)
-        print(result)
-
-    Option B: Train from scratch
-    ---------------------------
-        from demand_forecasting_pipeline import ForecastModel
-
-        model = ForecastModel()
-        model.fit()                          # trains & auto-saves
-        result = model.predict_all(n_months=6)
-        print(result)
-
-    ── OUTPUT COLUMNS (15 total) ──────────────────────────────────────────
-        1. product_id
-        2. period
-        3. predicted_demand
-        4. confidence_level        (0-100: certainty of prediction)
-        5. demand_trend            (increasing/stable/decreasing)
-        6. current_stock
-        7. stock_risk_level        (low/medium/high)
-        8. recommended_order_qty
-        9. supplier_score          (0-100)
-        10. best_supplier
-        11. lead_time_days
-        12. delay_risk             (low/medium/high)
-        13. avg_delay
-        14. profit_margin
-        15. revenue_forecast
+    Predictions never write files; call `save_forecast()` to publish `future_forecast.csv`.
     """
 
-    def __init__(self):
-        self._model    = None   # XGBoost model
-        self._df       = None   # full engineered feature table
+    def __init__(self) -> None:
+        self.method: str = CANDIDATES[0]
+        self.metrics: dict[str, Any] = {}
+        self._evaluation: Evaluation | None = None
+        self._fitted = Fitted()
+        self._histories: dict[str, History] = {}
+        self._facts: dict[str, dict[str, Any]] = {}
         self._is_ready = False
 
-    # ── TRAIN ────────────────────────────────────────────────────────────────
+    @property
+    def products(self) -> list[str]:
+        return sorted(self._histories)
+
+    def _load_data(self) -> None:
+        sales = load_sales()
+        self._histories = monthly_histories(sales)
+        if not self._histories:
+            raise RuntimeError("There is no complete month of sales to learn from")
+        self._facts = product_facts(sales)
+
+    # ── Train ────────────────────────────────────────────────────────────────
     def fit(self) -> "ForecastModel":
-        """
-        Run the full pipeline: load data -> engineer features -> train model.
-        Saves model to disk automatically.
-        """
-        data        = load_all_data()
-        base        = build_monthly_base(data)
-        self._df    = engineer_features(base)
-        self._model = train_model(self._df)
-        self._is_ready  = True
-        print("  ForecastModel is ready.")
+        """Backtest all methods, keep the best one, refit on all data and save."""
+        self._load_data()
+        data_through = max(item.end for item in self._histories.values())
+        LOGGER.info("Backtesting %d products through %s", len(self._histories), data_through)
+        self._evaluation = evaluate(backtest(self._histories), data_through)
+        self.method = self._evaluation.method
+        self.metrics = self._evaluation.metrics
+        self._fitted = fit_candidates(self._histories)
+        self._is_ready = True
+
+        artifact = {
+            "format": ARTIFACT_FORMAT,
+            "evaluation": self._evaluation,
+            "fitted": self._fitted,
+        }
+        _write_atomic(MODEL_OUT, lambda path: joblib.dump(artifact, path))
+        text = json.dumps(self.metrics, indent=2) + "\n"
+
+        def _write_metrics(path: str) -> None:
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write(text)
+
+        _write_atomic(METRICS_OUT, _write_metrics)
+        self._save_shap()
+        LOGGER.info(
+            "Using %s: accuracy %s%% on the last %d months (repeating last month: %s%%)",
+            self.method, self.metrics["accuracy_pct"], TEST_MONTHS,
+            self.metrics["baseline"]["accuracy_pct"],
+        )
         return self
 
-    # ── LOAD (skip retraining) ────────────────────────────────────────────────
+    # ── Load ─────────────────────────────────────────────────────────────────
     @classmethod
-    def load(cls) -> "ForecastModel":
-        """
-        Load a previously trained model from disk.
-        Data is re-built from CSVs (fast — no training needed).
-        """
+    def load(cls, path: str | None = None) -> "ForecastModel":
+        """Restore a trained model and read the current sales and stock files."""
+        artifact = joblib.load(path or MODEL_OUT)
+        if not isinstance(artifact, dict) or artifact.get("format") != ARTIFACT_FORMAT:
+            raise RuntimeError("The saved model was made by an older pipeline; retrain it")
         obj = cls()
-        obj._model = joblib.load(MODEL_OUT)
-        print("  Model loaded from disk.")
-
-        data     = load_all_data()
-        base     = build_monthly_base(data)
-        obj._df  = engineer_features(base)
+        obj._load_data()
+        obj._evaluation = artifact["evaluation"]
+        obj._fitted = artifact["fitted"]
+        obj.method = obj._evaluation.method
+        obj.metrics = obj._evaluation.metrics
         obj._is_ready = True
-        print("  Feature table rebuilt. ForecastModel is ready.")
         return obj
 
-    # ── PREDICT — single product ──────────────────────────────────────────────
+    # ── Predict ──────────────────────────────────────────────────────────────
+    def confidence(self, product_id: str, horizon: int) -> float | None:
+        """Backtested accuracy for this product at this distance; None if never measured."""
+        error = self._evaluation.product_wape.get(product_id) if self._evaluation else None
+        if error is None:
+            return None
+        for low, high, factor in self._evaluation.horizon_factor:
+            if low <= horizon <= high:
+                return round(max(0.0, 1 - error * factor) * 100, 1)
+        return None
+
     def predict(
         self, product_id: str, n_months: int = 3, *, start_period: pd.Period | None = None
     ) -> pd.DataFrame:
-        """
-        Predict demand for ONE product and return 12 features + confidence_level.
-
-        Parameters
-        ----------
-        product_id : str   e.g. "BL_KIT", "AF_5", "FAN_STD"
-        n_months   : int   how many future months to forecast (default 3)
-
-        Returns
-        -------
-        pd.DataFrame with 15 columns:
-            product_id, period, predicted_demand, confidence_level,
-            demand_trend, current_stock, stock_risk_level,
-            recommended_order_qty, supplier_score, best_supplier,
-            lead_time_days, delay_risk, avg_delay, profit_margin,
-            revenue_forecast
-        """
+        """Forecast one product. Starts after the last month of data unless told otherwise."""
         self._check_ready()
-        subset = self._df[self._df["product_id"] == product_id].copy()
-        if subset.empty:
-            available = sorted(self._df["product_id"].unique().tolist())
+        if product_id not in self._histories:
             raise ValueError(
-                f"Product '{product_id}' not found.\n"
-                f"Available products: {available}"
+                f"Product '{product_id}' has no sales history. Available products: {self.products}"
             )
-        return forecast_future(subset, self._model, n_months=n_months, start_period=start_period)
+        item = self._histories[product_id]
+        facts = self._facts[product_id]
+        first = 1
+        if start_period is not None:
+            first = max(1, start_period.ordinal - item.end.ordinal)
+        steps = first + max(1, n_months) - 1
+        path = predict_paths(self.method, [item], steps, self._fitted)[0]
 
-    # ── PREDICT — all products ────────────────────────────────────────────────
-    def predict_all(self, n_months: int = 3) -> pd.DataFrame:
-        """
-        Predict demand for ALL products and return 12 features + confidence_level.
+        evaluation = self._evaluation
+        low_ratio, high_ratio = evaluation.product_range.get(product_id, (None, None))
+        safety = 1.65 * evaluation.product_rmse.get(product_id, float(np.std(item.demand[-12:])))
+        trend = demand_trend(item.demand)
 
-        Parameters
-        ----------
-        n_months : int   how many future months to forecast (default 3)
+        rows = []
+        available = float(facts["current_stock"])
+        for step in range(first, steps + 1):
+            demand = int(round(float(path[step - 1])))
+            period = item.end + step
+            coverage = available / (demand / period.days_in_month) if demand > 0 else np.inf
+            order = max(0, int(round(demand + safety - available)))
+            confidence = self.confidence(product_id, step)
+            rows.append({
+                "product_id": product_id,
+                "period": str(period),
+                "predicted_demand": demand,
+                "confidence_level": confidence,
+                "demand_trend": trend,
+                "current_stock": facts["current_stock"],
+                "stock_risk_level": "high" if coverage < 5 else "medium" if coverage < 10 else "low",
+                "recommended_order_qty": order,
+                "supplier_score": facts["supplier_score"],
+                "best_supplier": facts["best_supplier"],
+                "lead_time_days": facts["lead_time_days"],
+                "delay_risk": facts["delay_risk"],
+                "avg_delay": facts["avg_delay"],
+                "profit_margin": facts["profit_margin"],
+                "revenue_forecast": round(demand * facts["price"], 2),
+                # Eight out of ten backtested months fell inside this range.
+                "demand_low": None if low_ratio is None or confidence is None else int(round(demand * min(1.0, low_ratio))),
+                "demand_high": None if high_ratio is None or confidence is None else int(round(demand * max(1.0, high_ratio))),
+            })
+            # Stock left for the next month, assuming this month's order arrives.
+            available = max(0.0, available + order - demand)
+        return pd.DataFrame(rows, columns=FORECAST_COLUMNS)
 
-        Returns
-        -------
-        pd.DataFrame  — same 15 columns as .predict(), stacked for all products
-        """
+    def predict_all(
+        self, n_months: int = 3, *, start_period: pd.Period | None = None
+    ) -> pd.DataFrame:
+        """Forecast every product that has sales history."""
         self._check_ready()
-        return forecast_future(self._df.copy(), self._model, n_months=n_months)
+        return pd.concat(
+            [self.predict(pid, n_months, start_period=start_period) for pid in self.products],
+            ignore_index=True,
+        )
 
-    # ── SHAP FEATURE IMPORTANCES ─────────────────────────────────────────────
+    def save_forecast(self, n_months: int = 3) -> pd.DataFrame:
+        """Forecast every product and publish the result as `future_forecast.csv`."""
+        forecast = self.predict_all(n_months)
+        _write_atomic(FUTURE_OUT, lambda path: forecast.to_csv(path, index=False))
+        return forecast
+
+    # ── Explain ──────────────────────────────────────────────────────────────
     def get_shap_values(self, product_id: str | None = None) -> pd.DataFrame:
+        """Feature influence on the forecast, or an empty table when XGBoost is not in use.
+
+        The averages have no learned features, so there is nothing to attribute.
         """
-        Return SHAP feature importance values.
-
-        If shap_summary.csv exists (generated during training), returns it.
-        Otherwise, computes SHAP on-the-fly from the model.
-
-        Parameters
-        ----------
-        product_id : str, optional
-            If given, computes SHAP for that product's data only.
-
-        Returns
-        -------
-        pd.DataFrame with columns: feature, importance, direction
-        """
-        # Try loading pre-computed SHAP
-        if os.path.exists(SHAP_OUT):
-            shap_df = pd.read_csv(SHAP_OUT)
-            if not shap_df.empty:
-                return shap_df
-
-        # Compute on-the-fly if shap is available
-        if not HAS_SHAP or self._model is None:
-            return pd.DataFrame(columns=["feature", "importance", "direction"])
-
         self._check_ready()
-        df = self._df.copy()
-        if product_id:
-            df = df[df["product_id"] == product_id]
-
-        df_valid = df.dropna(subset=FEATURE_COLS)
-        if df_valid.empty:
+        if self.method not in USES_XGBOOST:
             return pd.DataFrame(columns=["feature", "importance", "direction"])
+        return self._shap_table(product_id)
 
-        X = df_valid[FEATURE_COLS]
+    def _shap_table(self, product_id: str | None = None) -> pd.DataFrame:
+        empty = pd.DataFrame(columns=["feature", "importance", "direction"])
+        if not HAS_SHAP or self._fitted.booster is None:
+            return empty
+        histories = self._histories
+        if product_id is not None:
+            histories = {k: v for k, v in histories.items() if k == product_id}
+        features, _ = training_table(histories)
+        if features.empty:
+            return empty
         try:
-            explainer = shap.TreeExplainer(self._model)
-            sv = explainer.shap_values(X)
-            mean_abs = np.abs(sv).mean(axis=0)
-            return pd.DataFrame({
+            values = shap.TreeExplainer(self._fitted.booster).shap_values(features)
+        except Exception as exc:
+            LOGGER.warning("SHAP failed: %s", exc)
+            return empty
+        directions = []
+        for i, name in enumerate(FEATURE_COLS):
+            column = features[name].to_numpy(dtype=float)
+            # Does a higher feature value push the forecast up or down?
+            moves_together = float(((column - column.mean()) * values[:, i]).sum())
+            directions.append("positive" if moves_together >= 0 else "negative")
+        return (
+            pd.DataFrame({
                 "feature": FEATURE_COLS,
-                "importance": mean_abs,
-                "direction": [
-                    "positive" if sv[:, i].mean() > 0 else "negative"
-                    for i in range(len(FEATURE_COLS))
-                ],
-            }).sort_values("importance", ascending=False).reset_index(drop=True)
-        except Exception:
-            return pd.DataFrame(columns=["feature", "importance", "direction"])
+                "importance": np.abs(values).mean(axis=0),
+                "direction": directions,
+            })
+            .sort_values("importance", ascending=False)
+            .reset_index(drop=True)
+        )
 
-    # ── INTERNAL ──────────────────────────────────────────────────────────────
-    def _check_ready(self):
+    def _save_shap(self) -> None:
+        table = self._shap_table()
+        if not table.empty:
+            _write_atomic(SHAP_OUT, lambda path: table.to_csv(path, index=False))
+
+    def _check_ready(self) -> None:
         if not self._is_ready:
-            raise RuntimeError(
-                "Model is not ready. Call .fit() or ForecastModel.load() first."
-            )
+            raise RuntimeError("Model is not ready. Call fit() or ForecastModel.load() first.")
 
-# =============================================================================
-# MAIN — Train model and save
-# =============================================================================
+
 if __name__ == "__main__":
-    print("\n" + "="*55)
-    print("  DEMAND FORECASTING PIPELINE — TRAINING")
-    print("="*55 + "\n")
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
+    # Pickle the classes under their package name so that the backend can load them.
+    import sys
 
-    # Train and save the model
-    model = ForecastModel()
-    model.fit()
+    sys.path.insert(0, os.path.abspath(os.path.join(MODELS_DIR, "..", "..")))
+    from ml_platform.models.demand_forecasting_pipeline import ForecastModel as Model
 
-    # Generate future forecast for next 3 months
-    future_forecast = model.predict_all(n_months=3)
-
-    print("\n" + "="*55)
-    print("  TRAINING COMPLETE")
-    print("="*55)
-    print(f"\n  Output files:")
-    print(f"   - future_forecast.csv        : next 3 months per product (15 features)")
-    print(f"   - demand_model_pipeline.pkl  : trained XGBoost model\n")
-
-    print("  USAGE:")
-    print("  ------")
-    print("""
-  from demand_forecasting_pipeline import ForecastModel
-
-  # Load trained model
-  model = ForecastModel.load()
-
-  # Predict for one product (3 months)
-  result = model.predict("BL_KIT", n_months=3)
-  print(result)
-
-  # Predict for all products (6 months)
-  result = model.predict_all(n_months=6)
-  print(result)
-""")
-
+    model = Model().fit()
+    print(model.save_forecast(n_months=3).to_string(index=False))
+    print(json.dumps({k: v for k, v in model.metrics.items() if k != "backtest"}, indent=2))

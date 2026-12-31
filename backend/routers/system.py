@@ -13,7 +13,11 @@ import pandas as pd
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import FileResponse, StreamingResponse
 
-from backend.dependencies import _get_current_user, _utc_now
+from backend.auth.rbac import Permission
+from backend.analytics import daily_demand, demand_stats, latest_stock, reorder_plan, stock_positions
+from backend.dependencies import _get_current_user, _utc_now, require_permission
+from backend.knowledge import hooks
+from backend.services.analysis_service import abc_analysis
 from backend.db import SessionLocal, User, UserSettings
 from backend.globals import PROJECT_ROOT, MODELS, STORE
 
@@ -25,6 +29,14 @@ router = APIRouter(prefix="/api/v1/system", tags=["system"])
 
 REPORTS_DIR = PROJECT_ROOT / "reports"
 os.makedirs(REPORTS_DIR, exist_ok=True)
+
+
+def _report_path(filename: str) -> Path:
+    """Resolve a report file name, refusing anything not directly in REPORTS_DIR."""
+    path = (REPORTS_DIR / filename).resolve()
+    if path.parent != REPORTS_DIR.resolve():
+        raise HTTPException(status_code=403, detail="Invalid file path")
+    return path
 
 
 # ── Alerts ──
@@ -63,28 +75,13 @@ def _build_alerts(user_id: str) -> list[AlertItem]:
     state = _load_alerts_state(user_id)
 
     alerts: list[AlertItem] = []
-    for _, r in prods.iterrows():
-        pid = str(r["product_id"])
-        pname = str(r.get("product_name", pid))
-        cat = str(r.get("category", ""))
+    for position in stock_positions(prods, inv, sales):
+        pid, pname, cat = position.product_id, position.product_name, position.category
 
         # Deterministic ID based on product + condition
         alert_id_base = f"{pid}_{now.strftime('%Y%m%d')}"
 
-        latest = inv[inv["product_id"] == pid]
-        stock = 0
-        if not latest.empty:
-            try:
-                stock = int(latest.sort_values("date").iloc[-1]["stock"])
-            except (ValueError, TypeError):
-                stock = 0
-
-        sales_sub = sales[sales["product_id"] == pid]
-        qty_col = "qty" if "qty" in sales_sub.columns else "total_qty"
-        demand = float(sales_sub[qty_col].tail(30).mean()) if not sales_sub.empty else 0.0
-        demand = demand if not pd.isna(demand) else 0.0
-
-        if stock <= 0:
+        if position.status == "out":
             alert_id = f"alert-stockout-{alert_id_base}"
             ack_info = state["acknowledged"].get(alert_id)
             dismissed = alert_id in state["dismissed"]
@@ -101,8 +98,8 @@ def _build_alerts(user_id: str) -> list[AlertItem]:
                     acknowledged_at=datetime.fromisoformat(ack_info["at"]) if ack_info else None,
                     acknowledged_by=ack_info.get("by") if ack_info else None,
                 ))
-        elif demand > 0 and stock / demand < 5:
-            coverage = stock / demand
+        elif position.status == "low":
+            coverage = position.coverage_days
             alert_id = f"alert-low-{alert_id_base}"
             ack_info = state["acknowledged"].get(alert_id)
             dismissed = alert_id in state["dismissed"]
@@ -208,20 +205,12 @@ REPORT_LABELS = {
 }
 
 
-def _get_latest_stock(product_id: str, inv_df: pd.DataFrame) -> int:
-    sub = inv_df[inv_df["product_id"] == product_id]
-    if sub.empty:
-        return 0
-    try:
-        return int(sub.sort_values("date").iloc[-1]["stock"])
-    except (ValueError, TypeError, KeyError):
-        return 0
-
-
 def _build_inventory_summary() -> pd.DataFrame:
     prods = STORE.products()
     inv = STORE.inventory()
     sales = STORE.sales_daily()
+    stock_levels = latest_stock(inv)
+    demand = demand_stats(sales)["mean"]
 
     rows = []
     for _, r in prods.iterrows():
@@ -234,21 +223,23 @@ def _build_inventory_summary() -> pd.DataFrame:
 
         unit_price = float(r.get("unit_price", 0.0)) or avg_p
         purchase_price = float(r.get("purchase_price", 0.0)) or (unit_price * 0.7)
-        stock = _get_latest_stock(pid, inv)
+        stock = stock_levels.get(pid, 0)
 
         sales_sub = sales[sales["product_id"] == pid]
         qty_col = "qty" if "qty" in sales_sub.columns else "total_qty"
         total_sold = int(sales_sub[qty_col].sum()) if not sales_sub.empty else 0
-        avg_daily = round(float(sales_sub[qty_col].mean()), 2) if not sales_sub.empty else 0
-        coverage_days = round(stock / max(avg_daily, 1), 1) if avg_daily > 0 else 0
+        avg_daily = round(float(demand.get(pid, 0.0)), 2)
+        coverage_days = round(stock / avg_daily, 1) if avg_daily > 0 else None
 
-        risk = "critical" if stock == 0 else "high" if coverage_days < 7 else "medium" if coverage_days < 30 else "low"
+        plan = reorder_plan(STORE, pid)
+        risk = "critical" if stock <= 0 else plan.risk
         margin = round((unit_price - purchase_price) / unit_price * 100, 1) if unit_price > 0 else 0
 
         rows.append({
             "SKU": pid, "Product": pname, "Category": cat,
             "Current Stock": stock, "Avg Daily Demand": avg_daily,
             "Coverage (days)": coverage_days, "Risk Level": risk,
+            "Reorder Point": plan.reorder_point, "Suggested Order": plan.reorder_qty,
             "Unit Price": unit_price, "Purchase Price": purchase_price,
             "Margin %": margin, "Total Sold (all time)": total_sold,
         })
@@ -258,6 +249,7 @@ def _build_inventory_summary() -> pd.DataFrame:
 def _build_sales_performance() -> pd.DataFrame:
     prods = STORE.products()
     sales = STORE.sales_daily()
+    all_days = daily_demand(sales, (sales["date"].max() - sales["date"].min()).days + 1) if not sales.empty else sales
 
     rows = []
     for _, r in prods.iterrows():
@@ -275,11 +267,11 @@ def _build_sales_performance() -> pd.DataFrame:
             continue
 
         total_qty = int(sales_sub[qty_col].sum())
-        avg_daily = round(float(sales_sub[qty_col].mean()), 2)
-        max_daily = int(sales_sub[qty_col].max())
-        revenue = round(total_qty * unit_price, 2)
-        last_30 = sales_sub[sales_sub["date"] >= sales_sub["date"].max() - pd.Timedelta(days=30)]
-        recent_avg = round(float(last_30[qty_col].mean()), 2) if not last_30.empty else 0
+        days = all_days[pid]
+        avg_daily = round(float(days.mean()), 2)
+        max_daily = int(days.max())
+        revenue = round(float(sales_sub["revenue"].sum()) if "revenue" in sales_sub.columns else total_qty * unit_price, 2)
+        recent_avg = round(float(days.iloc[-30:].mean()), 2)
 
         rows.append({
             "SKU": pid, "Product": pname, "Category": cat,
@@ -294,40 +286,16 @@ def _build_sales_performance() -> pd.DataFrame:
 
 
 def _build_abc_analysis() -> pd.DataFrame:
-    prods = STORE.products()
-    sales = STORE.sales_daily()
-
-    rows = []
-    for _, r in prods.iterrows():
-        pid = str(r["product_id"])
-        pname = str(r.get("product_name", pid))
-        cat = str(r.get("category", ""))
-        min_p = float(r.get("min_price", 0.0)) or 0.0
-        max_p = float(r.get("max_price", 0.0)) or 0.0
-        avg_p = (min_p + max_p) / 2.0 if (min_p + max_p) > 0 else 10.0
-        unit_price = float(r.get("unit_price", 0.0)) or avg_p
-
-        sales_sub = sales[sales["product_id"] == pid]
-        qty_col = "qty" if "qty" in sales_sub.columns else "total_qty"
-        total_qty = int(sales_sub[qty_col].sum()) if not sales_sub.empty else 0
-        revenue = round(total_qty * unit_price, 2)
-
-        rows.append({"SKU": pid, "Product": pname, "Category": cat, "Revenue": revenue, "Units Sold": total_qty})
-
-    df = pd.DataFrame(rows) if rows else pd.DataFrame()
-    if df.empty:
-        return df
-
-    df = df.sort_values("Revenue", ascending=False).reset_index(drop=True)
-    total_rev = df["Revenue"].sum()
-    if total_rev == 0:
-        df["Tier"] = "C"
-        df["Cumulative %"] = 0.0
-        return df
-
-    df["Cumulative %"] = round(df["Revenue"].cumsum() / total_rev * 100, 2)
-    df["Tier"] = df["Cumulative %"].apply(lambda x: "A" if x <= 80 else "B" if x <= 95 else "C")
-    return df
+    return pd.DataFrame(
+        [
+            {
+                "SKU": row["product_id"], "Product": row["product_name"], "Category": row["category"],
+                "Revenue": row["revenue"], "Units Sold": row["units_sold"],
+                "Cumulative %": row["cumulative_pct"], "Tier": row["tier"],
+            }
+            for row in abc_analysis()
+        ]
+    )
 
 
 def _build_purchase_analysis() -> pd.DataFrame:
@@ -437,20 +405,17 @@ def _build_operations_overview() -> pd.DataFrame:
     sales = STORE.sales_daily()
     purchases = STORE.purchases()
 
-    total_products = len(prods)
-    total_stock = 0
-    stockout_count = 0
-    low_stock_count = 0
-    for _, r in prods.iterrows():
-        pid = str(r["product_id"])
-        stock = _get_latest_stock(pid, inv)
-        total_stock += stock
-        if stock == 0:
-            stockout_count += 1
+    positions = stock_positions(prods, inv, sales)
+    total_products = len(positions)
+    total_stock = sum(p.stock for p in positions)
+    stockout_count = sum(p.status == "out" for p in positions)
+    low_stock_count = sum(p.status == "low" for p in positions)
 
     qty_col = "qty" if "qty" in sales.columns else "total_qty"
     total_units_sold = int(sales[qty_col].sum()) if not sales.empty and qty_col in sales.columns else 0
-    avg_daily_units = round(float(sales[qty_col].mean()), 2) if not sales.empty and qty_col in sales.columns else 0
+    last_year = daily_demand(sales, 365)
+    sold_last_year = int(last_year.to_numpy().sum()) if not last_year.empty else 0
+    avg_daily_units = round(sold_last_year / 365, 2)
 
     total_purchased = 0
     if not purchases.empty:
@@ -464,13 +429,15 @@ def _build_operations_overview() -> pd.DataFrame:
     }, {
         "Metric": "Stockout Products", "Value": stockout_count,
     }, {
+        "Metric": "Low Stock Products (under 5 days left)", "Value": low_stock_count,
+    }, {
         "Metric": "Total Units Sold (all time)", "Value": total_units_sold,
     }, {
-        "Metric": "Avg Daily Sales Units", "Value": avg_daily_units,
+        "Metric": "Avg Daily Sales Units (last 12 months)", "Value": avg_daily_units,
     }, {
         "Metric": "Total Units Purchased", "Value": total_purchased,
     }, {
-        "Metric": "Inventory Turnover Ratio", "Value": round(total_units_sold / max(total_stock, 1), 2),
+        "Metric": "Inventory Turnover (times per year)", "Value": round(sold_last_year / max(total_stock, 1), 2),
     }]
     return pd.DataFrame(rows)
 
@@ -484,7 +451,7 @@ REPORT_BUILDERS = {
 }
 
 
-def _save_report_csv(report_key: str, df: pd.DataFrame, now: datetime) -> ReportItem:
+def _save_report_csv(report_key: str, df: pd.DataFrame, now: datetime, user_id: str) -> ReportItem:
     filename = f"{report_key}_{now.strftime('%Y%m%d_%H%M%S')}.csv"
     csv_path = REPORTS_DIR / filename
     df.to_csv(csv_path, index=False)
@@ -512,10 +479,14 @@ def _save_report_csv(report_key: str, df: pd.DataFrame, now: datetime) -> Report
     with open(meta_path, "w") as f:
         json.dump(report.model_dump(mode="json"), f, indent=2)
 
+    # One document per kind of report, so the assistant quotes the latest one only.
+    hooks.on_report_generated(
+        report_id=report_key, title=f"{title} report, {now:%Y-%m-%d}", table=df, user_id=user_id
+    )
     return report
 
 
-def _generate_all_reports() -> list[ReportItem]:
+def _generate_all_reports(user_id: str) -> list[ReportItem]:
     now = datetime.now(timezone.utc)
     reports: list[ReportItem] = []
 
@@ -523,7 +494,7 @@ def _generate_all_reports() -> list[ReportItem]:
         try:
             df = builder()
             if not df.empty:
-                reports.append(_save_report_csv(key, df, now))
+                reports.append(_save_report_csv(key, df, now, user_id))
         except Exception:
             continue
 
@@ -572,9 +543,9 @@ def _load_existing_reports() -> list[ReportItem]:
 
 
 @router.post("/reports/generate")
-def system_reports_generate(user: dict = Depends(_get_current_user)):
+def system_reports_generate(user: dict = Depends(require_permission(Permission.GENERATE_REPORTS))):
     try:
-        reports = _generate_all_reports()
+        reports = _generate_all_reports(user.id)
         if not reports:
             raise HTTPException(status_code=500, detail="No reports generated — check data availability")
         return {"status": "success", "message": f"Generated {len(reports)} reports", "reports": [r.model_dump() for r in reports]}
@@ -585,7 +556,7 @@ def system_reports_generate(user: dict = Depends(_get_current_user)):
 
 
 @router.post("/reports/generate/{report_type}")
-def system_reports_generate_type(report_type: str, user: dict = Depends(_get_current_user)):
+def system_reports_generate_type(report_type: str, user: dict = Depends(require_permission(Permission.GENERATE_REPORTS))):
     if report_type not in REPORT_BUILDERS:
         raise HTTPException(status_code=400, detail=f"Unknown report type: {report_type}. Valid: {list(REPORT_BUILDERS.keys())}")
     try:
@@ -593,7 +564,7 @@ def system_reports_generate_type(report_type: str, user: dict = Depends(_get_cur
         df = REPORT_BUILDERS[report_type]()
         if df.empty:
             raise HTTPException(status_code=500, detail=f"No data available for report type: {report_type}")
-        report = _save_report_csv(report_type, df, now)
+        report = _save_report_csv(report_type, df, now, user.id)
         return {"status": "success", "message": f"Generated {report.title}", "report": report.model_dump()}
     except HTTPException:
         raise
@@ -602,7 +573,7 @@ def system_reports_generate_type(report_type: str, user: dict = Depends(_get_cur
 
 
 @router.get("/reports/list")
-def system_reports_list(user: dict = Depends(_get_current_user)):
+def system_reports_list(user: dict = Depends(require_permission(Permission.VIEW_REPORTS))):
     try:
         reports = _load_existing_reports()
         return {"reports": [r.model_dump() for r in reports]}
@@ -611,17 +582,17 @@ def system_reports_list(user: dict = Depends(_get_current_user)):
 
 
 @router.delete("/reports/{report_id}")
-def system_reports_delete(report_id: str, user: dict = Depends(_get_current_user)):
+def system_reports_delete(report_id: str, user: dict = Depends(require_permission(Permission.GENERATE_REPORTS))):
     try:
-        meta_path = REPORTS_DIR / f"{report_id}.meta.json"
-        csv_path = REPORTS_DIR / f"{report_id}.csv"
+        meta_path = _report_path(f"{report_id}.meta.json")
+        csv_path = _report_path(f"{report_id}.csv")
         deleted = False
         if meta_path.exists():
             with open(meta_path, "r") as f:
                 data = json.load(f)
             csv_name = data.get("download_url", "").split("/")[-1]
             if csv_name:
-                csv_target = REPORTS_DIR / csv_name
+                csv_target = _report_path(csv_name)
                 if csv_target.exists():
                     csv_target.unlink()
                     deleted = True
@@ -640,12 +611,10 @@ def system_reports_delete(report_id: str, user: dict = Depends(_get_current_user
 
 
 @router.get("/reports/download/{filename}")
-def system_reports_download(filename: str, user: dict = Depends(_get_current_user)):
+def system_reports_download(filename: str, user: dict = Depends(require_permission(Permission.DOWNLOAD_REPORTS))):
     try:
-        safe_path = (REPORTS_DIR / filename).resolve()
-        if not str(safe_path).startswith(str(REPORTS_DIR.resolve())):
-            raise HTTPException(status_code=403, detail="Invalid file path")
-        if not safe_path.exists():
+        safe_path = _report_path(filename)
+        if not safe_path.is_file():
             raise HTTPException(status_code=404, detail="File not found")
         media_type = "text/csv" if filename.endswith(".csv") else "application/json"
         return FileResponse(str(safe_path), media_type=media_type, filename=filename)

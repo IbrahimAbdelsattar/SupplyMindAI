@@ -25,15 +25,15 @@ const CARDS = [
         ? 'text-emerald-600 dark:text-emerald-400'
         : s.modelStatus === 'degraded'
           ? 'text-amber-600 dark:text-amber-400'
-          : 'text-rose-600 dark:text-rose-400',
+          : 'text-slate-500 dark:text-slate-400',
     getBg: (s: StatusData) =>
       s.modelStatus === 'healthy'
         ? 'bg-emerald-500/10'
         : s.modelStatus === 'degraded'
           ? 'bg-amber-500/10'
-          : 'bg-rose-500/10',
+          : 'bg-slate-500/10',
     getValue: (s: StatusData) =>
-      s.modelStatus === 'healthy' ? 'Healthy' : s.modelStatus === 'degraded' ? 'Degraded' : 'Critical',
+      s.modelStatus === 'healthy' ? 'Healthy' : s.modelStatus === 'degraded' ? 'Degraded' : 'Not measured',
   },
   {
     key: 'latency',
@@ -41,7 +41,7 @@ const CARDS = [
     Icon: Clock,
     getColor: () => 'text-blue-600 dark:text-blue-400',
     getBg: () => 'bg-blue-500/10',
-    getValue: (s: StatusData) => s.inferenceLatency || '—',
+    getValue: (s: StatusData) => s.inferenceLatencyMs === null ? '—' : `${s.inferenceLatencyMs} ms`,
   },
   {
     key: 'pipeline',
@@ -71,10 +71,16 @@ const CARDS = [
 
 export function ModelStatusCards({ status, isLoading, onRetrain, isRetraining }: ModelStatusCardsProps) {
   const displayStatus: StatusData = status ?? {
-    modelStatus: 'healthy',
+    modelStatus: 'unknown',
+    method: null,
+    accuracy: null,
+    baselineAccuracy: null,
+    horizonMonths: null,
     lastRetrained: null,
     pipelineStatus: 'inactive',
-    inferenceLatency: '—',
+    dataThrough: null,
+    dataAgeDays: null,
+    inferenceLatencyMs: null,
   };
 
   return (

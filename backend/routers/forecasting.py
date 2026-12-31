@@ -1,15 +1,28 @@
 from __future__ import annotations
 
-import json
-from typing import Optional
-
 from fastapi import APIRouter, Depends, HTTPException, Query
-from fastapi.responses import StreamingResponse
 
-from backend.dependencies import _get_current_user, require_permission
+from backend.analytics import daily_demand
+from backend.dependencies import require_permission
 from backend.auth.rbac import Permission
 from backend.globals import STORE
-from backend.schemas.forecast import ForecastPredictRequest, ForecastPredictResponse, ForecastPoint
+from backend.llm.sse import sse_response
+from backend.routers.insights import insights_generate, insights_generate_stream
+from backend.schemas.forecast import (
+    ForecastPoint,
+    ForecastPredictRequest,
+    ForecastPredictResponse,
+    ForecastReasoningRequest,
+)
+from backend.schemas.insights import InsightsGeneratePayload
+from backend.services.forecast_intelligence import (
+    NoSalesHistory,
+    analyze_product,
+    detect_anomalies,
+    generate_scenarios,
+    monthly_sales,
+)
+from backend.services.forecast_reasoning_service import stream_forecast_reasoning
 from backend.services.monthly_forecast import ForecastUnavailable, monthly_predictions
 
 router = APIRouter(prefix="/api/v1/forecast", tags=["forecasting"])
@@ -25,9 +38,13 @@ def predict_forecast(payload: ForecastPredictRequest, user: dict = Depends(requi
 
         sales = STORE.sales_daily()
         qty_col = "qty" if "qty" in sales.columns else "total_qty"
-        history = sales.loc[sales["product_id"] == payload.product_id, ["date", qty_col]].copy()
+        history = sales.loc[sales["product_id"] == payload.product_id, ["date", "product_id", qty_col]].copy()
         history[qty_col] = pd.to_numeric(history[qty_col], errors="coerce")
-        daily_sales = history.groupby("date")[qty_col].sum(min_count=1).dropna().sort_index().tail(30)
+        # The last 30 calendar days of data; days without a sale count as zero, as they do
+        # in the monthly totals the forecast is compared with.
+        end = None if sales.empty else pd.to_datetime(sales["date"]).max().normalize()
+        recent = daily_demand(history, 30, end)
+        daily_sales = recent.sum(axis=1) if not recent.empty else pd.Series(dtype=float)
         historical_points = [
             ForecastPoint(date=day.strftime("%Y-%m-%d"), actual=float(quantity))
             for day, quantity in daily_sales.items()
@@ -40,9 +57,17 @@ def predict_forecast(payload: ForecastPredictRequest, user: dict = Depends(requi
             days = min(period.days_in_month, payload.horizon_days - len(forecast_points))
             if days <= 0:
                 break
-            daily_average = prediction.predicted_demand / period.days_in_month
+
+            def per_day(monthly: float | None, length: int = period.days_in_month) -> float | None:
+                return None if monthly is None else round(monthly / length, 2)
+
             forecast_points.extend(
-                ForecastPoint(date=day.strftime("%Y-%m-%d"), forecast=round(daily_average, 2))
+                ForecastPoint(
+                    date=day.strftime("%Y-%m-%d"),
+                    forecast=per_day(prediction.predicted_demand),
+                    lower=per_day(prediction.demand_low),
+                    upper=per_day(prediction.demand_high),
+                )
                 for day in pd.date_range(period.start_time, periods=days)
             )
 
@@ -50,7 +75,8 @@ def predict_forecast(payload: ForecastPredictRequest, user: dict = Depends(requi
             product_id=payload.product_id,
             horizon_days=payload.horizon_days,
             series=historical_points + forecast_points,
-            monthly_summary=monthly_summary
+            monthly_summary=monthly_summary,
+            data_through=None if end is None else end.strftime("%Y-%m-%d"),
         )
     except ForecastUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
@@ -60,85 +86,77 @@ def predict_forecast(payload: ForecastPredictRequest, user: dict = Depends(requi
         raise HTTPException(status_code=500, detail=str(exc))
 
 
+# The same work as /insights/generate, under the address older clients use.
 @router.post("/insights")
-def forecast_insights(payload: dict, user: dict = Depends(_get_current_user)):
-    try:
-        product_id = payload.get("product_id")
-        forecast_data = payload.get("forecast_data")
-        from backend.services.insight_service import generate_insights
-
-        result = generate_insights(product_id=product_id, forecast_data=forecast_data)
-        return {"insights": result}
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc))
+def forecast_insights(
+    payload: InsightsGeneratePayload, user=Depends(require_permission(Permission.GENERATE_INSIGHTS))
+):
+    return {"insights": insights_generate(payload, user)}
 
 
 @router.post("/insights/stream")
-async def forecast_insights_stream(
-    payload: dict,
-    user: dict = Depends(_get_current_user),
+def forecast_insights_stream(
+    payload: InsightsGeneratePayload, user=Depends(require_permission(Permission.GENERATE_INSIGHTS))
 ):
-    """Stream forecast-based AI insights as SSE events."""
-    from backend.services.streaming import stream_insights
-
-    product_id = payload.get("product_id")
-    if not product_id:
-        raise HTTPException(status_code=400, detail="product_id is required")
-    generator = stream_insights(product_id)
-    return StreamingResponse(generator, media_type="text/event-stream")
+    return insights_generate_stream(payload, user)
 
 
 @router.post("/reasoning/stream")
-async def forecast_reasoning_stream(
-    payload: dict,
-    user: dict = Depends(require_permission(Permission.GENERATE_FORECASTS)),
+def forecast_reasoning_stream(
+    payload: ForecastReasoningRequest,
+    user=Depends(require_permission(Permission.GENERATE_FORECASTS)),
 ):
-    """Stream forecast reasoning analysis as SSE events."""
-    from backend.services.streaming import stream_forecast_reasoning
+    """Explain a product's forecast as SSE events."""
+    _require_history(payload.product_id)
+    return sse_response(
+        stream_forecast_reasoning(
+            payload.product_id,
+            months=payload.horizon_days // 30,
+            question=payload.question,
+            language=payload.language,
+        )
+    )
 
-    forecasts = payload.get("forecasts", [])
-    question = payload.get("question")
-    generator = stream_forecast_reasoning(forecasts=forecasts, question=question)
-    return StreamingResponse(generator, media_type="text/event-stream")
+
+# -----------------------------------------------------------------------------
+# Analysis of a product's own sales history (no LLM)
+# -----------------------------------------------------------------------------
+def _require_history(product_id: str) -> None:
+    try:
+        monthly_sales(product_id)
+    except NoSalesHistory as exc:
+        raise HTTPException(status_code=404, detail="No sales history for this product") from exc
 
 
 @router.get("/intelligence/analyze")
 def forecast_intelligence_analyze(
     product_id: str = Query(..., description="Product ID"),
-    user: dict = Depends(_get_current_user),
+    user=Depends(require_permission(Permission.VIEW_FORECASTS)),
 ):
-    try:
-        from backend.services.forecast_intelligence import analyze_product
-
-        result = analyze_product(product_id)
-        return {"product_id": product_id, "analysis": result}
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc))
+    """Trend over the last year, seasonality by month and measured forecast accuracy."""
+    _require_history(product_id)
+    return {"product_id": product_id, "analysis": analyze_product(product_id)}
 
 
 @router.get("/intelligence/scenarios")
 def forecast_intelligence_scenarios(
     product_id: str = Query(..., description="Product ID"),
-    user: dict = Depends(_get_current_user),
+    months: int = Query(3, ge=1, le=12),
+    user=Depends(require_permission(Permission.VIEW_FORECASTS)),
 ):
+    """Low, expected and high demand for the coming months."""
+    _require_history(product_id)
     try:
-        from backend.services.forecast_intelligence import generate_scenarios
-
-        scenarios = generate_scenarios(product_id)
-        return {"product_id": product_id, "scenarios": scenarios}
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc))
+        return {"product_id": product_id, "scenarios": generate_scenarios(product_id, months)}
+    except ForecastUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
 @router.get("/intelligence/anomalies")
 def forecast_intelligence_anomalies(
     product_id: str = Query(..., description="Product ID"),
-    user: dict = Depends(_get_current_user),
+    user=Depends(require_permission(Permission.VIEW_FORECASTS)),
 ):
-    try:
-        from backend.services.forecast_intelligence import detect_anomalies
-
-        anomalies = detect_anomalies(product_id)
-        return {"product_id": product_id, "anomalies": anomalies}
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc))
+    """Weeks of the last two years with unusually high or low sales."""
+    _require_history(product_id)
+    return {"product_id": product_id, "anomalies": detect_anomalies(product_id)}

@@ -11,19 +11,13 @@ import {
 } from '@/components/ui/dropdown-menu';
 
 import { useAuthContext } from '@/contexts/AuthContext';
+import { timeAgo } from '@/lib/dateFormat';
 import { useNotifications } from '@/hooks/useNotifications';
 
 interface DashboardHeaderProps {
   title: string;
   subtitle?: string;
 }
-
-const ROLE_LABELS: Record<string, string> = {
-  admin: 'Admin',
-  manager: 'Manager',
-  analyst: 'Analyst',
-  viewer: 'Viewer',
-};
 
 const ROLE_COLORS: Record<string, string> = {
   admin: 'bg-red-500/10 text-red-600 dark:text-red-400 border-red-500/20',
@@ -39,19 +33,8 @@ const SEVERITY_COLORS: Record<string, string> = {
   info: 'bg-muted-foreground/40',
 };
 
-function timeAgo(dateStr: string): string {
-  const diff = Date.now() - new Date(dateStr).getTime();
-  const mins = Math.floor(diff / 60_000);
-  if (mins < 1) return 'Just now';
-  if (mins < 60) return `${mins}m ago`;
-  const hrs = Math.floor(mins / 60);
-  if (hrs < 24) return `${hrs}h ago`;
-  const days = Math.floor(hrs / 24);
-  return `${days}d ago`;
-}
-
 export const DashboardHeader = ({ title, subtitle }: DashboardHeaderProps) => {
-  const { t } = useTranslation();
+  const { t } = useTranslation('common');
   const navigate = useNavigate();
   const { userRole, user, logout } = useAuthContext();
   const { notifications, unreadCount, markRead, markAllRead } = useNotifications();
@@ -61,8 +44,8 @@ export const DashboardHeader = ({ title, subtitle }: DashboardHeaderProps) => {
     navigate('/login', { replace: true });
   };
 
-  const roleLabel = ROLE_LABELS[userRole || 'analyst'] || 'Analyst';
-  const roleColorClass = ROLE_COLORS[userRole || 'analyst'] || ROLE_COLORS.analyst;
+  const roleLabel = t(`admin:role.${userRole || 'viewer'}`);
+  const roleColorClass = ROLE_COLORS[userRole || 'viewer'] || ROLE_COLORS.viewer;
 
   const recentNotifications = notifications.slice(0, 10);
 
@@ -71,27 +54,30 @@ export const DashboardHeader = ({ title, subtitle }: DashboardHeaderProps) => {
       initial={{ y: -10, opacity: 0 }}
       animate={{ y: 0, opacity: 1 }}
       transition={{ duration: 0.3, ease: [0.23, 1, 0.32, 1] }}
-      className="h-auto min-h-[72px] sm:h-[88px] sticky top-0 z-40 flex flex-col sm:flex-row items-start sm:items-center justify-between px-6 sm:px-8 py-4 sm:py-0 gap-4 sm:gap-0 pl-16 sm:pl-8 rtl:pr-16 rtl:sm:pr-8 rtl:pl-6 rtl:sm:pl-8 bg-background border-b-0"
+      className="h-[72px] sm:h-[88px] shrink-0 sticky top-0 z-40 flex items-center justify-between gap-3 ps-16 pe-3 sm:px-8 bg-background"
     >
       <div className="min-w-0">
-        <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">{title}</h1>
-        {subtitle && <p className="text-sm sm:text-base text-muted-foreground mt-1 font-medium">{subtitle}</p>}
+        <h1 className="text-lg sm:text-3xl font-bold tracking-tight text-foreground truncate">{title}</h1>
+        {subtitle && <p className="text-xs sm:text-base text-muted-foreground sm:mt-1 font-medium truncate">{subtitle}</p>}
       </div>
 
-      <div className="flex items-center gap-4 sm:gap-6 w-full sm:w-auto">
+      <div className="flex items-center gap-1 sm:gap-6 shrink-0">
         {/* Notification Bell */}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <button className="relative p-2 rounded-xl hover:bg-muted transition-colors outline-none">
+            <button
+              className="relative p-2 rounded-xl hover:bg-muted transition-colors neu-focus"
+              aria-label={t('notifications.open', { count: unreadCount })}
+            >
               <Bell className="w-5 h-5 text-muted-foreground" />
               {unreadCount > 0 && (
-                <span className="absolute -top-0.5 -right-0.5 flex items-center justify-center min-w-[18px] h-[18px] px-1 text-[10px] font-bold text-white bg-red-500 rounded-full shadow-sm">
+                <span className="absolute -top-0.5 -end-0.5 flex items-center justify-center min-w-[18px] h-[18px] px-1 text-[10px] font-bold text-white bg-red-500 rounded-full shadow-sm">
                   {unreadCount > 99 ? '99+' : unreadCount}
                 </span>
               )}
             </button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-[360px] rounded-2xl p-0 overflow-hidden border-none shadow-xl">
+          <DropdownMenuContent align="end" className="w-[min(360px,calc(100vw-1.5rem))] rounded-2xl p-0 overflow-hidden border-none shadow-xl">
             <div className="flex items-center justify-between px-4 py-3 border-b border-border">
               <span className="text-sm font-bold text-foreground">
                 {t('notifications.title', 'Notifications')}
@@ -143,9 +129,9 @@ export const DashboardHeader = ({ title, subtitle }: DashboardHeaderProps) => {
         </DropdownMenu>
 
         {/* User Profile & Sign Out */}
-        <div className="flex items-center ml-2 border-l border-border pl-4 gap-3">
+        <div className="flex items-center sm:ms-2 sm:border-s border-border ps-1 sm:ps-4 gap-3">
           {/* Role Badge */}
-          <div className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold border ${roleColorClass}`}>
+          <div className={`hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold border ${roleColorClass}`}>
             <Shield className="w-3 h-3" />
             {roleLabel}
           </div>
@@ -153,7 +139,7 @@ export const DashboardHeader = ({ title, subtitle }: DashboardHeaderProps) => {
           {/* User Menu */}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <button className="flex items-center gap-2 outline-none">
+              <button className="flex items-center gap-2 p-1 rounded-full neu-focus" aria-label={t('nav.account')}>
                 <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center">
                   <span className="text-sm font-bold text-primary">
                     {user?.name?.charAt(0)?.toUpperCase() || 'U'}
@@ -170,6 +156,7 @@ export const DashboardHeader = ({ title, subtitle }: DashboardHeaderProps) => {
                   <p className="text-xs text-muted-foreground truncate">
                     {user.email}
                   </p>
+                  <p className="text-xs font-semibold text-primary mt-1 sm:hidden">{roleLabel}</p>
                 </div>
               )}
               <DropdownMenuSeparator className="bg-border my-1" />
@@ -177,8 +164,8 @@ export const DashboardHeader = ({ title, subtitle }: DashboardHeaderProps) => {
                 onClick={handleSignOut}
                 className="rounded-xl font-medium focus:bg-red-500/10 focus:text-red-600 cursor-pointer p-3 text-red-500"
               >
-                <LogOut className="w-4 h-4 mr-2" />
-                Sign Out
+                <LogOut className="w-4 h-4 me-2" />
+                {t('auth.signOut')}
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>

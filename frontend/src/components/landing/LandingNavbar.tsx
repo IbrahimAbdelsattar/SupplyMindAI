@@ -80,6 +80,7 @@ export const LandingNavbar = () => {
         <div className="hidden md:flex items-center gap-2">
           <motion.button
             onClick={toggleTheme}
+            aria-label={t('common:nav.toggleTheme')}
             className="p-2.5 rounded-xl text-muted-foreground hover:text-foreground transition-colors"
             style={{ background: 'none' }}
             whileHover={{ scale: 1.08 }}
@@ -90,6 +91,7 @@ export const LandingNavbar = () => {
           </motion.button>
           <motion.button
             onClick={toggleLanguage}
+            aria-label={t('common:nav.toggleLanguage')}
             className="p-2.5 rounded-xl text-muted-foreground hover:text-foreground transition-colors"
             whileHover={{ scale: 1.08 }}
             whileTap={{ scale: 0.92 }}
@@ -116,6 +118,7 @@ export const LandingNavbar = () => {
         <div className="flex md:hidden items-center gap-1">
           <motion.button
             onClick={toggleTheme}
+            aria-label={t('common:nav.toggleTheme')}
             whileHover={{ scale: 1.1 }}
             whileTap={{ scale: 0.9 }}
             className="p-2.5 rounded-xl text-muted-foreground"
@@ -124,6 +127,7 @@ export const LandingNavbar = () => {
           </motion.button>
           <motion.button
             onClick={toggleLanguage}
+            aria-label={t('common:nav.toggleLanguage')}
             whileHover={{ scale: 1.1 }}
             whileTap={{ scale: 0.9 }}
             className="p-2.5 rounded-xl text-muted-foreground"
@@ -132,6 +136,8 @@ export const LandingNavbar = () => {
           </motion.button>
           <motion.button
             onClick={() => setMobileOpen(!mobileOpen)}
+            aria-label={t('common:nav.menu')}
+            aria-expanded={mobileOpen}
             className="p-2.5 rounded-xl text-muted-foreground"
             whileTap={{ scale: 0.92 }}
           >

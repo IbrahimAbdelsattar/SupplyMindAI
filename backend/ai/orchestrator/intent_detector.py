@@ -1,9 +1,9 @@
 import json
 import logging
+from functools import cached_property
 from typing import Dict, Any
 from langchain_core.messages import SystemMessage, HumanMessage
 from backend.ai.orchestrator.model_registry import ModelRegistry
-from backend.ai.orchestrator.config import config
 from backend.knowledge.langsmith_tracing import configure_langsmith
 
 configure_langsmith()
@@ -29,19 +29,22 @@ Analyze the user's input and classify it into one of these intents:
 - `documentation`: Questions explicitly asking for platform policies, user guides, or manuals.
 - `reports`: Requests for board-level reports, summaries, weekly logs, or PDF generations.
 - `executive_insights`: Strategic summaries, business decisions, revenue opportunities, or demand drivers.
+- `mlops`: Questions about how accurate the forecast model is, data drift, or model retraining.
 - `settings`: Navigating settings, changing user profiles, password updates, preferences, or toggle options.
 - `unknown`: Any query outside inventory/supply chain scope, including: Authentication questions, General SQL questions, Website configuration, Frontend information, Application documentation, Finance outside inventory context, Random company knowledge, Developer documentation, and General enterprise search.
 
 You MUST output ONLY a valid JSON object matching this schema:
 {
-  "intent": "inventory"|"forecast"|"customer_support"|"documentation"|"reports"|"executive_insights"|"settings"|"unknown",
+  "intent": "inventory"|"forecast"|"customer_support"|"documentation"|"reports"|"executive_insights"|"mlops"|"settings"|"unknown",
   "confidence": 0.0 to 1.0,
   "reason": "Short reason why you matched this intent"
 }
 """
 
-    def __init__(self) -> None:
-        self.model = ModelRegistry.get_model("security", temperature=0.0, max_tokens=256)
+    @cached_property
+    def model(self):
+        # Created on first use: most chat modes have a fixed agent and need no detection.
+        return ModelRegistry.get_model("intent_detector")
 
     @_traceable(name="detect_intent", run_type="chain")
     def detect_intent(self, text: str) -> Dict[str, Any]:
@@ -78,7 +81,7 @@ You MUST output ONLY a valid JSON object matching this schema:
             reason = parsed.get("reason", "")
 
             # Safeguard intent values
-            allowed = {"inventory", "forecast", "customer_support", "documentation", "reports", "executive_insights", "settings", "unknown"}
+            allowed = {"inventory", "forecast", "customer_support", "documentation", "reports", "executive_insights", "mlops", "settings", "unknown"}
             if intent not in allowed:
                 intent = "unknown"
 

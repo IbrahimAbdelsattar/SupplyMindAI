@@ -13,7 +13,9 @@
     },
     "noUsers": "لم يتم العثور على مستخدمين.",
     "empty": "لم يتم العثور على مستخدمين. أنشئ أول مستخدم للبدء.",
-    "userCount": "{count} مستخدمين"
+    "userCount": "{{count}} مستخدم",
+    "directory": "دليل المستخدمين",
+    "actionsFor": "إجراءات {{name}}"
   },
   "role": {
     "admin": "مدير",
@@ -57,7 +59,8 @@
   "confirm": {
     "deactivateTitle": "تعطيل المستخدم",
     "deactivateDesc": "سيمنع هذا المستخدم من تسجيل الدخول. يمكن التراجع عن هذا الإجراء لاحقاً.",
-    "deactivateButton": "تعطيل"
+    "deactivateButton": "تعطيل",
+    "activateTitle": "تفعيل المستخدم"
   },
   "toast": {
     "created": "تم إنشاء المستخدم",
@@ -70,5 +73,11 @@
     "passwordResetDesc": "تم إنشاء كلمة مرور مؤقتة جديدة.",
     "error": "خطأ",
     "errorDesc": "حدث خطأ ما. يرجى المحاولة مرة أخرى."
+  },
+  "stats": {
+    "total": "إجمالي الحسابات",
+    "active": "المستخدمون النشطون",
+    "admins": "المشرفون",
+    "deactivated": "المعطّلون"
   }
 }

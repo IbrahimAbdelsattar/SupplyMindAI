@@ -87,7 +87,7 @@ flowchart LR
 
         vector[("ChromaDB")]
 
-        embeddings["Sentence Transformers<br/>all-MiniLM-L6-v2"]
+        embeddings["Sentence Transformers<br/>paraphrase-multilingual-MiniLM-L12-v2"]
 
         agentGraph["LangGraph Agents<br/>Supervisor<br/>Forecast<br/>Inventory<br/>MLOps"]
 

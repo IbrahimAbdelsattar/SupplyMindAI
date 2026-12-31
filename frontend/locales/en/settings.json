@@ -63,5 +63,19 @@
     "savedDesc": "Your preferences have been saved to your account.",
     "error": "Error",
     "errorDesc": "Failed to save settings. Please try again."
+  },
+  "changePassword": {
+    "title": "Change password",
+    "subtitle": "Choose a new password of at least 10 characters.",
+    "required": "You signed in with a temporary password. Choose your own to continue.",
+    "current": "Current password",
+    "new": "New password",
+    "confirm": "Confirm new password",
+    "submit": "Change password",
+    "saving": "Saving...",
+    "tooShort": "New password must be at least 10 characters long.",
+    "mismatch": "The new passwords do not match.",
+    "unchanged": "New password must be different from the current one.",
+    "failed": "Could not change the password. Please try again."
   }
 }

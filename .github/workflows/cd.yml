@@ -118,9 +118,16 @@ jobs:
           mkdir -p deploy
           IMAGE_PREFIX="$(printf '%s' '${{ env.REGISTRY }}/${{ github.repository }}' | tr '[:upper:]' '[:lower:]')"
           PG_USER="${{ secrets.POSTGRES_USER || 'supplymind_prod' }}"
-          PG_PASS="${{ secrets.POSTGRES_PASSWORD || 'supplymind_secure_pass_2026' }}"
+          PG_PASS="${{ secrets.POSTGRES_PASSWORD }}"
           PG_DB="${{ secrets.POSTGRES_DB || 'supplymind_prod' }}"
-          REDIS_PASS="${{ secrets.REDIS_PASSWORD || 'supplymind_redis_pass_2026' }}"
+          REDIS_PASS="${{ secrets.REDIS_PASSWORD }}"
+          JWT_KEY="${{ secrets.JWT_SECRET_KEY || secrets.JWT_SECRET }}"
+          for required in PG_PASS REDIS_PASS JWT_KEY; do
+            if [ -z "${!required}" ]; then
+              echo "::error::Missing repository secret for ${required} (POSTGRES_PASSWORD, REDIS_PASSWORD, JWT_SECRET_KEY)"
+              exit 1
+            fi
+          done
           PG_URL="${{ secrets.DATABASE_URL }}"
           if [ -z "$PG_URL" ]; then
             PG_URL="postgresql://${PG_USER}:${PG_PASS}@postgres:5432/${PG_DB}"
@@ -142,7 +149,7 @@ jobs:
           DATABASE_URL=${PG_URL}
           REDIS_PASSWORD=${REDIS_PASS}
           REDIS_URL=${REDIS_CONN}
-          JWT_SECRET=${{ secrets.JWT_SECRET }}
+          JWT_SECRET_KEY=${JWT_KEY}
           SESSION_SECRET=${{ secrets.SESSION_SECRET }}
           AUTHORIZED_EMAILS=${{ vars.AUTHORIZED_EMAILS }}
           ALLOWED_ORIGINS=${{ vars.ALLOWED_ORIGINS }}
@@ -157,7 +164,7 @@ jobs:
           OPENAI_API_KEY=${{ secrets.OPENAI_API_KEY }}
           LLM_PROVIDER=${{ vars.LLM_PROVIDER || 'omniroute' }}
           LLM_BASE_URL=${{ vars.LLM_BASE_URL || 'https://omniroute.wajehni-ai.space/v1' }}
-          LLM_MODEL=${{ vars.LLM_MODEL || 'nvidia/nemotron-3-super-120b-a12b:free' }}
+          LLM_MODEL=${{ vars.LLM_MODEL || 'google/gemma-4-31b-it:free' }}
           ENABLE_COPILOT=${{ vars.ENABLE_COPILOT || 'true' }}
           ENABLE_RAG=${{ vars.ENABLE_RAG || 'true' }}
           ENABLE_AI_INSIGHTS=${{ vars.ENABLE_AI_INSIGHTS || 'true' }}
@@ -185,6 +192,7 @@ jobs:
       - name: Deploy via SSH
         run: |
           ssh deploy-host << 'EOF'
+            set -e
             cd ~/supplymind
             echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
             docker compose config --quiet

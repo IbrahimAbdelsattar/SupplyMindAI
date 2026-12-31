@@ -5,6 +5,8 @@ from datetime import datetime, timezone
 
 import pandas as pd
 
+from backend.knowledge import hooks
+
 LOGGER = logging.getLogger(__name__)
 
 def adjust_inventory(product_id: str, quantity: int, reason: str) -> dict:
@@ -48,6 +50,7 @@ def adjust_inventory(product_id: str, quantity: int, reason: str) -> dict:
 
     # Reload STORE cache
     STORE._cache["inventory"] = inv
+    hooks.on_stock_changed(product_id)
 
     return {
         "status": "adjusted",

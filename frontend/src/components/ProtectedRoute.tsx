@@ -13,11 +13,14 @@ const ROLE_HIERARCHY: Record<string, number> = {
 interface ProtectedRouteProps {
   children: React.ReactNode;
   requiredRole?: 'admin' | 'manager' | 'analyst' | 'viewer';
+  /** Only for the change-password page itself. */
+  allowPendingPassword?: boolean;
 }
 
 export const ProtectedRoute = ({
   children,
-  requiredRole
+  requiredRole,
+  allowPendingPassword = false,
 }: ProtectedRouteProps) => {
   const location = useLocation();
   const { user, userRole, isLoading } = useAuthContext();
@@ -32,10 +35,15 @@ export const ProtectedRoute = ({
     return <Navigate to="/login" state={{ from: location }} replace />;
   }
 
-  // Role check
-  if (requiredRole && userRole) {
-    const userLevel = ROLE_HIERARCHY[userRole] ?? 0;
-    const requiredLevel = ROLE_HIERARCHY[requiredRole] ?? 0;
+  // Temporary password: the API refuses everything else until it is replaced
+  if (user.mustChangePassword && !allowPendingPassword) {
+    return <Navigate to="/change-password" replace />;
+  }
+
+  // Role check — a missing or unknown role is denied
+  if (requiredRole) {
+    const userLevel = ROLE_HIERARCHY[userRole ?? ''] ?? 0;
+    const requiredLevel = ROLE_HIERARCHY[requiredRole];
     if (userLevel < requiredLevel) {
       return <Navigate to="/unauthorized" replace />;
     }

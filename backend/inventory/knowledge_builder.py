@@ -15,12 +15,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
 
-from backend.analytics import (
-    daily_demand_stats,
-    lead_time_days as calc_lead_time,
-    latest_inventory_level,
-    safety_stock as calc_safety_stock,
-)
+from backend.analytics import load_model_metrics, reorder_plan, supplier_info as get_supplier_info
 from backend.globals import STORE
 
 LOGGER = logging.getLogger(__name__)
@@ -39,7 +34,7 @@ class InventoryKnowledgeDocument:
     current_stock: int
     forecast_demand: float
     forecast_confidence: float
-    demand_trend: str
+    demand_trend: str | None
     safety_stock: int
     reorder_point: int
     eoq: int
@@ -56,13 +51,14 @@ class InventoryKnowledgeDocument:
     working_capital: float
     inventory_turnover: float
     generated_at: str
-    source_type: str = "inventory_intelligence"
+    data_through: str | None = None
+    source_type: str = "inventory"
     alerts: list[str] = field(default_factory=list)
 
     def to_document_dict(self) -> dict[str, Any]:
         """Convert to a dictionary suitable for ingestion/embedding."""
         return {
-            "title": f"Inventory Intelligence: {self.product_name} ({self.product_id})",
+            "title": f"Inventory: {self.product_name} ({self.product_id})",
             "content": self._build_semantic_text(),
             "source_type": self.source_type,
             "source_id": self.product_id,
@@ -75,49 +71,46 @@ class InventoryKnowledgeDocument:
                 "supplier": self.supplier,
                 "confidence": self.confidence,
                 "generated_at": self.generated_at,
-                "document_type": "inventory_intelligence",
+                "document_type": "inventory_profile",
             },
         }
 
     def _build_semantic_text(self) -> str:
         """Build a natural-language semantic document for embedding."""
+        def money(value: float) -> str:
+            return f"{value:,.2f} EGP"
+
         lines = [
-            f"Product: {self.product_name}",
-            f"Product ID: {self.product_id}",
-            f"Warehouse: {self.warehouse}",
-            f"Category: {self.category}",
-            f"Unit Price: ${self.unit_price:.2f}",
-            "",
-            "--- Current Stock & Demand ---",
-            f"Current Stock: {self.current_stock} units",
-            f"Forecast Demand: {self.forecast_demand:.0f} units",
-            f"Forecast Confidence: {self.forecast_confidence:.0f}%",
-            f"Demand Trend: {self.demand_trend}",
-            f"Days of Supply: {self.days_of_supply:.1f} days",
-            "",
-            "--- Inventory Optimization ---",
-            f"Safety Stock: {self.safety_stock} units",
-            f"Reorder Point (ROP): {self.reorder_point} units",
-            f"Economic Order Quantity (EOQ): {self.eoq} units",
-            f"Recommended Reorder Quantity: {self.reorder_quantity} units",
-            "",
-            "--- Supplier Intelligence ---",
-            f"Supplier: {self.supplier}",
-            f"Lead Time: {self.lead_time_days} days",
-            f"Supplier Reliability: {self.supplier_reliability:.1f}%",
-            f"Delay Risk: {self.delay_risk}",
-            "",
-            "--- Inventory Health ---",
-            f"Inventory Status: {self.inventory_status}",
-            f"Inventory Turnover: {self.inventory_turnover:.2f}",
-            f"Working Capital: ${self.working_capital:,.2f}",
+            f"Product: {self.product_name} (ID {self.product_id}), category {self.category}",
+            f"Figures are from the data recorded through {self.data_through or 'an unknown date'}.",
+            f"Inventory status: {self.inventory_status}",
             f"Recommendation: {self.recommendation}",
             f"Reason: {self.recommendation_reason}",
-            f"Confidence: {self.confidence:.0f}%",
+            "",
+            f"Current stock: {self.current_stock} units",
+            f"Days of supply: {self.days_of_supply:.1f} days",
+            f"Expected demand: {self.forecast_demand:.0f} units a month",
+        ]
+        if self.demand_trend:
+            lines.append(f"Demand trend: {self.demand_trend}")
+        if self.forecast_confidence:
+            lines.append(f"Forecast accuracy over all products, measured on past months: {self.forecast_confidence:.0f}%")
+        lines += [
+            f"Safety stock: {self.safety_stock} units",
+            f"Reorder point (ROP): {self.reorder_point} units",
+            f"Economic order quantity (EOQ): {self.eoq} units",
+            f"Recommended order now: {self.reorder_quantity} units",
+            "",
+            f"Most reliable supplier: {self.supplier}, reliability {self.supplier_reliability:.0%}",
+            f"Longest lead time: {self.lead_time_days} days",
+            f"Delay risk: {self.delay_risk}",
+            f"Inventory turnover: {self.inventory_turnover:.1f} times a year",
+            f"Material cost of the stock: {money(self.working_capital)}",
+            f"Highest selling price: {money(self.unit_price)}",
         ]
         if self.alerts:
             lines.append("")
-            lines.append("--- Active Alerts ---")
+            lines.append("Active alerts:")
             lines.extend(f"- {alert}" for alert in self.alerts)
         return "\n".join(lines)
 
@@ -128,6 +121,7 @@ def _determine_inventory_status(
     safety_stock: int,
     days_of_supply: float,
     forecast_demand: float,
+    reorder_quantity: int,
 ) -> tuple[str, str, str]:
     """Determine inventory status, recommendation, and reason."""
     if current_stock <= 0:
@@ -139,14 +133,14 @@ def _determine_inventory_status(
     if current_stock <= safety_stock:
         return (
             "Critical",
-            f"Order {max(int(forecast_demand * 1.5), int(reorder_point * 1.2))} units urgently",
+            f"Order {reorder_quantity} units urgently",
             f"Stock ({current_stock}) is below safety stock ({safety_stock}). "
-            f"Forecast demand ({forecast_demand:.0f}) exceeds available inventory.",
+            f"Forecast demand is {forecast_demand:.0f} units a month.",
         )
     if current_stock <= reorder_point:
         return (
             "High Priority",
-            f"Order {int(reorder_point * 1.5)} units soon",
+            f"Order {reorder_quantity} units soon",
             f"Stock ({current_stock}) is below reorder point ({reorder_point}). "
             f"Reorder to maintain optimal inventory levels.",
         )
@@ -178,37 +172,6 @@ def _compute_inventory_turnover(current_stock: float, forecast_demand: float) ->
         return 0.0
     annual_demand = forecast_demand * 12
     return annual_demand / current_stock
-
-
-def _get_supplier_info(product_id: str) -> dict[str, Any]:
-    """Retrieve supplier information for a product."""
-    try:
-        sup = STORE.suppliers()
-        if sup.empty:
-            return {"name": "Unknown", "reliability": 0.0, "delay_risk": "unknown"}
-        bom = STORE.bom()
-        bom_sub = bom[bom["product_id"] == product_id]
-        if not bom_sub.empty:
-            material_ids = bom_sub["material_id"].unique()
-            raw = STORE.raw_materials()
-            raw_sub = raw[raw["material_id"].isin(material_ids)]
-            if not raw_sub.empty:
-                supplier_ids = raw_sub["supplier_id"].unique()
-                sup_sub = sup[sup["supplier_id"].isin(supplier_ids)]
-                if not sup_sub.empty:
-                    best = sup_sub.iloc[0]
-                    name_col = "supplier_name" if "supplier_name" in sup_sub.columns else "supplier_id"
-                    reliability = float(best.get("reliability_score", best.get("reliability", 0)))
-                    delay = "low" if reliability > 85 else "medium" if reliability > 70 else "high"
-                    return {"name": str(best.get(name_col, "Unknown")), "reliability": reliability, "delay_risk": delay}
-        first = sup.iloc[0]
-        name_col = "supplier_name" if "supplier_name" in sup.columns else "supplier_id"
-        reliability = float(first.get("reliability_score", first.get("reliability", 0)))
-        delay = "low" if reliability > 85 else "medium" if reliability > 70 else "high"
-        return {"name": str(first.get(name_col, "Unknown")), "reliability": reliability, "delay_risk": delay}
-    except Exception as exc:
-        LOGGER.debug("Supplier lookup failed for %s: %s", product_id, exc)
-        return {"name": "Unknown", "reliability": 0.0, "delay_risk": "unknown"}
 
 
 def build_inventory_knowledge_document(
@@ -247,27 +210,21 @@ def build_inventory_knowledge_document(
             latest_inv = inv_sub.sort_values("date").iloc[-1]
             warehouse = str(latest_inv.get("warehouse", latest_inv.get("location", "Default")))
 
-        current_stock = latest_inventory_level(STORE, product_id)
-        mean_d, std_d = daily_demand_stats(STORE, product_id)
+        plan = reorder_plan(STORE, product_id)
+        current_stock = plan.stock
 
-        forecast_demand_val = forecast_demand or (mean_d * 30.0)
-        forecast_confidence_val = forecast_confidence or 85.0
-        demand_trend_val = demand_trend or "stable"
+        forecast_demand_val = forecast_demand or (plan.daily_demand * 30.0)
+        # Without a forecast row, quote the model's measured accuracy; 0 means unknown.
+        forecast_confidence_val = forecast_confidence or load_model_metrics().get("accuracy_pct") or 0.0
 
-        lead_time = calc_lead_time(STORE, product_id)
-        safety = calc_safety_stock(std_d, lead_time)
-        rop = int(round(mean_d * lead_time + safety))
-        annual_demand = mean_d * 365.0
-        S, H = 50.0, max(1.0, 0.2 * max(unit_price, 1.0))
-        eoq = int(round(((2 * annual_demand * S) / H) ** 0.5)) if annual_demand > 0 else 0
-        reorder_qty = max(eoq, max(0, rop - current_stock))
-
-        days_supply = (current_stock / mean_d) if mean_d > 0 else 0.0
+        lead_time, safety, rop = plan.lead_time, plan.safety_stock, plan.reorder_point
+        eoq, reorder_qty = plan.eoq, plan.reorder_qty
+        days_supply = plan.coverage_days
         status, recommendation, reason = _determine_inventory_status(
-            current_stock, rop, safety, days_supply, forecast_demand_val
+            current_stock, rop, safety, days_supply, forecast_demand_val, reorder_qty
         )
-        supplier_info = _get_supplier_info(product_id)
-        working_capital = current_stock * unit_price
+        supplier_info = get_supplier_info(STORE, product_id)
+        working_capital = current_stock * plan.unit_cost
         turnover = _compute_inventory_turnover(current_stock, forecast_demand_val)
 
         alerts = []
@@ -294,7 +251,7 @@ def build_inventory_knowledge_document(
             current_stock=current_stock,
             forecast_demand=forecast_demand_val,
             forecast_confidence=forecast_confidence_val,
-            demand_trend=demand_trend_val,
+            demand_trend=demand_trend,
             safety_stock=safety,
             reorder_point=rop,
             eoq=eoq,
@@ -311,10 +268,12 @@ def build_inventory_knowledge_document(
             working_capital=working_capital,
             inventory_turnover=turnover,
             generated_at=datetime.now(timezone.utc).isoformat(),
+            data_through=None if inv.empty else str(inv["date"].max())[:10],
             alerts=alerts,
         )
     except Exception as exc:
         LOGGER.exception("Failed to build inventory document for %s: %s", product_id, exc)
+        return None
 
 
 def build_all_inventory_documents(
@@ -349,7 +308,7 @@ def build_all_inventory_documents(
                 product_id=str(product_id),
                 forecast_demand=f_data.get("predicted_demand"),
                 forecast_confidence=f_data.get("confidence_level"),
-                demand_trend=f_data.get("demand_trend", "stable"),
+                demand_trend=f_data.get("demand_trend"),
             )
             if doc is not None:
                 documents.append(doc)
@@ -363,6 +322,4 @@ def build_all_inventory_documents(
     except Exception as exc:
         LOGGER.exception("Failed to build all inventory documents: %s", exc)
         return []
-
-        return None
 

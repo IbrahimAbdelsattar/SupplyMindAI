@@ -1,10 +1,9 @@
-import { useState, useRef, useEffect, useCallback } from 'react';
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion } from 'framer-motion';
 import { DashboardSidebar } from '@/components/dashboard/DashboardSidebar';
 import { DashboardHeader } from '@/components/dashboard/DashboardHeader';
 import { AISummaryCard } from '@/components/ai/AISummaryCard';
-import { FormattedMessage } from '@/components/ai/FormattedMessage';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import {
   Select,
@@ -15,32 +14,21 @@ import {
 } from '@/components/ui/select';
 import {
   Brain,
-  TrendingUp,
-  Calendar,
-  Sun,
-  Tag,
   Lightbulb,
   ArrowUp,
   ArrowDown,
   Minus,
-  ChevronDown,
-  ChevronUp,
   Sparkles,
   AlertTriangle,
   Shield,
   Zap,
-  Target,
-  BarChart3,
-  Send,
-  Bot,
-  User,
   Loader2,
 } from 'lucide-react';
 
 import { cn } from '@/lib/utils';
 import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/api';
-import { consumeSSE } from '@/lib/stream';
+import { useAiAnalysis } from '@/hooks/useAiAnalysis';
 import { Button } from '@/components/ui/button';
 import { useAuthContext } from '@/contexts/AuthContext';
 
@@ -52,7 +40,8 @@ type InsightItem = {
   impact: string;
   direction: string;
   factor: string;
-  confidence: number;
+  /** The figure the insight rests on. */
+  evidence?: string;
 };
 
 type InsightsResponse = {
@@ -61,6 +50,8 @@ type InsightsResponse = {
   recommendations: string[];
 };
 
+
+const FACTORS = ['demand', 'stock', 'seasonality', 'variability', 'supplier', 'model'];
 
 /* ── Single Key Insight Card ── */
 function InsightCard({
@@ -71,7 +62,6 @@ function InsightCard({
   index: number;
 }) {
   const { t } = useTranslation();
-  const [expanded, setExpanded] = useState(false);
 
   const isUp = insight.direction === 'up';
   const isDown = insight.direction === 'down';
@@ -80,21 +70,18 @@ function InsightCard({
 
   const impactConfig = {
     high: {
-      label: 'High',
       bg: 'bg-destructive/10',
       text: 'text-destructive',
       border: 'border-destructive/20',
       icon: AlertTriangle,
     },
     medium: {
-      label: 'Medium',
       bg: 'bg-warning/10',
       text: 'text-warning',
       border: 'border-warning/20',
       icon: Zap,
     },
     low: {
-      label: 'Low',
       bg: 'bg-muted',
       text: 'text-muted-foreground',
       border: 'border-border',
@@ -117,10 +104,9 @@ function InsightCard({
     <motion.div
       initial={{ opacity: 0, y: 24 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.35, delay: 0.1 + index * 0.08 }}
+      transition={{ duration: 0.25, delay: index * 0.05 }}
       className={cn(
-        'rounded-2xl border bg-card overflow-hidden transition-all duration-300',
-        'hover:border-primary/30',
+        'rounded-2xl border bg-card overflow-hidden',
         isHigh ? 'border-destructive/20' : isMedium ? 'border-warning/15' : 'border-border'
       )}
     >
@@ -160,124 +146,32 @@ function InsightCard({
                   )}
                 >
                   <ImpactIcon className="w-3 h-3" />
-                  {insight.impact.charAt(0).toUpperCase() + insight.impact.slice(1)} Impact
+                  {t(`insights:impact.${insight.impact}`, insight.impact)}
                 </span>
               </div>
             </div>
 
-            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed line-clamp-2">
+            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
               {insight.description}
             </p>
           </div>
         </div>
 
-        {/* Confidence + factor row */}
-        <div className="mt-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-3 border-t border-border">
-          {/* Confidence bar */}
-          <div className="flex-1 max-w-[220px]">
-            <div className="flex items-center justify-between mb-1">
-              <span className="text-[10px] text-muted-foreground flex items-center gap-1">
-                <Target className="w-3 h-3" />
-                {t('insights:insights.confidence', 'Confidence')}
+        {(insight.evidence || insight.factor) && (
+          <div className="mt-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-3 border-t border-border">
+            {insight.evidence && (
+              <p className="text-xs text-foreground">
+                <span className="text-muted-foreground">{t('insights:insights.evidence')} </span>
+                <bdi>{insight.evidence}</bdi>
+              </p>
+            )}
+            {insight.factor && (
+              <span className="self-start flex-shrink-0 px-2.5 py-1 text-xs rounded-full bg-primary/10 text-primary font-medium border border-primary/20">
+                {FACTORS.includes(insight.factor) ? t(`insights:factor.${insight.factor}`) : insight.factor}
               </span>
-              <span
-                className={cn(
-                  'text-[10px] font-bold',
-                  insight.confidence >= 80
-                    ? 'text-success'
-                    : insight.confidence >= 60
-                    ? 'text-warning'
-                    : 'text-destructive'
-                )}
-              >
-                {insight.confidence}%
-              </span>
-            </div>
-            <div className="h-1.5 w-full rounded-full bg-border overflow-hidden">
-              <motion.div
-                initial={{ width: 0 }}
-                animate={{ width: `${insight.confidence}%` }}
-                transition={{ duration: 0.8, delay: 0.3 + index * 0.08 }}
-                className={cn(
-                  'h-full rounded-full',
-                  insight.confidence >= 80
-                    ? 'bg-success'
-                    : insight.confidence >= 60
-                    ? 'bg-warning'
-                    : 'bg-destructive'
-                )}
-              />
-            </div>
+            )}
           </div>
-
-          {/* Factor chip + expand */}
-          <div className="flex items-center gap-2">
-            <span className="text-[10px] text-muted-foreground">{t('insights:insights.factorLabel')}</span>
-            <span className="px-2.5 py-1 text-[10px] sm:text-xs rounded-full bg-primary/10 text-primary font-medium border border-primary/20">
-              {insight.factor}
-            </span>
-            <button
-              onClick={() => setExpanded((v) => !v)}
-              className="ml-1 p-1 rounded-md hover:bg-muted transition-colors text-muted-foreground"
-              aria-label={expanded ? 'Collapse' : 'Expand'}
-            >
-              {expanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-            </button>
-          </div>
-        </div>
-
-        {/* Expanded detail panel */}
-        <AnimatePresence>
-          {expanded && (
-            <motion.div
-              initial={{ height: 0, opacity: 0 }}
-              animate={{ height: 'auto', opacity: 1 }}
-              exit={{ height: 0, opacity: 0 }}
-              transition={{ duration: 0.25 }}
-              className="overflow-hidden"
-            >
-              <div className="mt-3 pt-3 border-t border-dashed border-border">
-                <div className="grid grid-cols-3 gap-3 text-center">
-                  <div className="bg-muted/50 rounded-lg p-2">
-                    <p className="text-[10px] text-muted-foreground mb-0.5">Direction</p>
-                    <p
-                      className={cn(
-                        'text-xs font-semibold capitalize',
-                        isUp ? 'text-success' : isDown ? 'text-destructive' : 'text-muted-foreground'
-                      )}
-                    >
-                      {insight.direction}
-                    </p>
-                  </div>
-                  <div className="bg-muted/50 rounded-lg p-2">
-                    <p className="text-[10px] text-muted-foreground mb-0.5">Impact Level</p>
-                    <p className={cn('text-xs font-semibold capitalize', impact.text)}>
-                      {insight.impact}
-                    </p>
-                  </div>
-                  <div className="bg-muted/50 rounded-lg p-2">
-                    <p className="text-[10px] text-muted-foreground mb-0.5">Confidence</p>
-                    <p
-                      className={cn(
-                        'text-xs font-semibold',
-                        insight.confidence >= 80
-                          ? 'text-success'
-                          : insight.confidence >= 60
-                          ? 'text-warning'
-                          : 'text-destructive'
-                      )}
-                    >
-                      {insight.confidence}%
-                    </p>
-                  </div>
-                </div>
-                <p className="mt-2 text-xs text-muted-foreground leading-relaxed">
-                  {insight.description}
-                </p>
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
+        )}
       </div>
     </motion.div>
   );
@@ -287,18 +181,10 @@ function InsightCard({
    Main Page
 ════════════════════════════════════════════════ */
 const AIInsights = () => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { userRole } = useAuthContext();
   const isViewer = userRole === 'viewer';
   const [selectedProduct, setSelectedProduct] = useState('');
-
-  /* ── Streaming state ── */
-  const [streamStatus, setStreamStatus] = useState<string | null>(null);
-  const [streamTokens, setStreamTokens] = useState('');
-  const [streamResult, setStreamResult] = useState<InsightsResponse | null>(null);
-  const [streamError, setStreamError] = useState<string | null>(null);
-  const [isStreaming, setIsStreaming] = useState(false);
-  const [elapsedMs, setElapsedMs] = useState<number | null>(null);
 
   const { data: products } = useQuery({
     queryKey: ['products'],
@@ -307,88 +193,22 @@ const AIInsights = () => {
 
   const productId = selectedProduct || products?.[0]?.product_id || 'BL_KIT';
 
-  // Load cached insights on product change
-  useEffect(() => {
-    if (!productId) return;
-    const cacheKey = `ai-insights-cache-${productId}`;
-    const cached = localStorage.getItem(cacheKey);
-    if (cached) {
-      try {
-        const parsed = JSON.parse(cached);
-        setStreamResult(parsed.result);
-        setElapsedMs(parsed.elapsedMs);
-      } catch (e) {
-        console.warn('Failed to parse cached insights', e);
-      }
-    } else {
-      setStreamResult(null);
-      setElapsedMs(null);
-    }
-    setStreamStatus(null);
-    setStreamTokens('');
-    setStreamError(null);
-  }, [productId]);
+  const payload = useMemo(() => ({ product_id: productId }), [productId]);
+  const { result, elapsedMs, status, preview, error, isStreaming, start } = useAiAnalysis<InsightsResponse>({
+    endpoint: '/insights/generate/stream',
+    payload,
+    cacheKey: `ai-insights-v2-${i18n.language}-${productId}`,
+    previewField: 'executive_summary',
+  });
 
-  const generateInsights = useCallback(() => {
-    setStreamStatus(null);
-    setStreamTokens('');
-    setStreamResult(null);
-    setStreamError(null);
-    setElapsedMs(null);
-    setIsStreaming(true);
-
-    consumeSSE<InsightsResponse>('/insights/generate/stream', {
-      method: 'POST',
-      body: JSON.stringify({ product_id: productId }),
-      callbacks: {
-        onStart: () => setStreamStatus('Starting generation…'),
-        onStatus: (msg) => setStreamStatus(msg),
-        onToken: (tok) => setStreamTokens((prev) => prev + tok),
-        onResult: (res) => {
-          setStreamResult(res);
-          // Cache results immediately
-          if (productId) {
-            localStorage.setItem(
-              `ai-insights-cache-${productId}`,
-              JSON.stringify({ result: res, elapsedMs: null })
-            );
-          }
-        },
-        onError: (msg) => setStreamError(msg),
-        onDone: (meta) => {
-          setIsStreaming(false);
-          const elapsed = meta?.elapsed_ms ?? null;
-          setElapsedMs(elapsed);
-
-          // Update cache with final elapsedMs
-          if (productId) {
-            const cacheKey = `ai-insights-cache-${productId}`;
-            const cached = localStorage.getItem(cacheKey);
-            if (cached) {
-              try {
-                const parsed = JSON.parse(cached);
-                parsed.elapsedMs = elapsed;
-                localStorage.setItem(cacheKey, JSON.stringify(parsed));
-              } catch (e) { /* ignore */ }
-            }
-          }
-        },
-      },
-    });
-  }, [productId]);
-
-  const insights = streamResult?.insights ?? [];
-  const summary = streamResult?.executive_summary;
-  const recommendations = streamResult?.recommendations ?? [];
+  const insights = result?.insights ?? [];
+  const summary = result?.executive_summary;
+  const recommendations = result?.recommendations ?? [];
 
   /* ─── Insight summary stats ─── */
   const highCount = insights.filter((i) => i.impact === 'high').length;
   const mediumCount = insights.filter((i) => i.impact === 'medium').length;
   const lowCount = insights.filter((i) => i.impact === 'low').length;
-  const avgConfidence =
-    insights.length > 0
-      ? Math.round(insights.reduce((a, b) => a + b.confidence, 0) / insights.length)
-      : 0;
 
   return (
     <div className="flex min-h-screen bg-background">
@@ -397,7 +217,7 @@ const AIInsights = () => {
       <div className="flex-1 flex flex-col min-w-0">
         <DashboardHeader title={t('insights:title')} subtitle={t('insights:subtitle')} />
 
-        <main className="flex-1 p-3 sm:p-6 space-y-5 sm:space-y-6 overflow-y-auto">
+        <main className="flex-1 p-3 pb-24 sm:p-6 sm:pb-24 space-y-5 sm:space-y-6 overflow-y-auto">
           {/* ── Cached AI Summary Card ── */}
           {productId && (
             <AISummaryCard
@@ -424,7 +244,7 @@ const AIInsights = () => {
             </Select>
             {!isViewer && (
               <Button
-                onClick={generateInsights}
+                onClick={() => void start()}
                 disabled={isStreaming}
                 className="flex items-center gap-2"
               >
@@ -449,32 +269,25 @@ const AIInsights = () => {
                     {isStreaming && (
                       <div className="flex items-center gap-2 mb-3 px-3 py-2 rounded-lg bg-primary/5 border border-primary/10">
                         <Loader2 className="w-4 h-4 text-primary animate-spin" />
-                        <span className="text-xs text-primary font-medium">{streamStatus}</span>
-                      </div>
-                    )}
-
-                    {/* Streaming token display */}
-                    {isStreaming && streamTokens && (
-                      <div className="mb-3 p-3 rounded-lg bg-muted/50 border border-border max-h-32 overflow-y-auto">
-                        <p className="text-xs text-muted-foreground leading-relaxed whitespace-pre-wrap">{streamTokens}</p>
+                        <span className="text-xs text-primary font-medium">{status}</span>
                       </div>
                     )}
 
                     {/* Error display */}
-                    {streamError && (
-                      <div className="mb-3 p-3 rounded-lg bg-destructive/10 border border-destructive/20">
-                        <p className="text-xs text-destructive">{streamError}</p>
+                    {error && (
+                      <div role="alert" className="mb-3 p-3 rounded-lg bg-destructive/10 border border-destructive/20">
+                        <p className="text-xs text-destructive">{error}</p>
                       </div>
                     )}
 
                     <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-                      {summary || t('insights:summary.placeholder')}
+                      {summary || preview || (!isStreaming && t('insights:summary.placeholder'))}
                     </p>
 
                     {/* Elapsed time badge */}
                     {elapsedMs != null && (
                       <span className="inline-block mt-2 px-2 py-0.5 text-[10px] font-medium text-muted-foreground bg-muted rounded-full">
-                        {(elapsedMs / 1000).toFixed(1)}s
+                        {t('ai:elapsed', { seconds: (elapsedMs / 1000).toFixed(1) })}
                       </span>
                     )}
 
@@ -525,29 +338,25 @@ const AIInsights = () => {
 
                   {/* Stats bar — visible when there are insights */}
                   {insights.length > 0 && (
-                    <div className="flex items-center gap-2 flex-shrink-0">
+                    <div className="flex flex-wrap items-center gap-2">
                       {highCount > 0 && (
                         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-destructive/10 text-destructive border border-destructive/20">
                           <AlertTriangle className="w-3 h-3" />
-                          {highCount} High
+                          {highCount} {t('insights:impact.high')}
                         </span>
                       )}
                       {mediumCount > 0 && (
                         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-warning/10 text-warning border border-warning/20">
                           <Zap className="w-3 h-3" />
-                          {mediumCount} Med
+                          {mediumCount} {t('insights:impact.medium')}
                         </span>
                       )}
                       {lowCount > 0 && (
                         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-muted text-muted-foreground">
                           <Shield className="w-3 h-3" />
-                          {lowCount} Low
+                          {lowCount} {t('insights:impact.low')}
                         </span>
                       )}
-                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-primary/10 text-primary border border-primary/20">
-                        <Target className="w-3 h-3" />
-                        {avgConfidence}% avg
-                      </span>
                     </div>
                   )}
                 </div>
@@ -560,7 +369,7 @@ const AIInsights = () => {
                       <Lightbulb className="w-7 h-7 text-muted-foreground" />
                     </div>
                     <div>
-                      <p className="text-sm font-medium text-foreground mb-1">No insights generated yet</p>
+                      <p className="text-sm font-medium text-foreground mb-1">{t('ai:noInsights')}</p>
                       <p className="text-xs text-muted-foreground max-w-xs">
                         {t('insights:insights.empty')}
                       </p>
@@ -568,15 +377,12 @@ const AIInsights = () => {
                   </div>
                 )}
 
-                {isStreaming && !streamResult && (
+                {isStreaming && !result && (
                   <div className="flex flex-col items-center justify-center py-14 gap-4">
                     <div className="w-12 h-12 rounded-2xl bg-primary/10 flex items-center justify-center animate-pulse">
                       <Brain className="w-6 h-6 text-primary" />
                     </div>
                     <p className="text-sm text-muted-foreground">{t('insights:actions.generating')}</p>
-                    {streamStatus && (
-                      <p className="text-xs text-primary">{streamStatus}</p>
-                    )}
                   </div>
                 )}
 

@@ -84,20 +84,22 @@ const SidebarContent = ({
         {!isCollapsed ? (
           <motion.button
             onClick={() => setIsCollapsed(!isCollapsed)}
+            aria-label={t('common:nav.collapse')}
             whileHover={{ scale: 1.1 }}
             whileTap={{ scale: 0.9 }}
             className="h-8 w-8 hidden lg:flex items-center justify-center text-muted-foreground hover:text-foreground transition-transform"
           >
-            <ChevronLeft className="w-5 h-5" />
+            <ChevronLeft className="w-5 h-5 rtl:rotate-180" />
           </motion.button>
         ) : (
           <motion.button
             onClick={() => setIsCollapsed(false)}
+            aria-label={t('common:nav.expand')}
             whileHover={{ scale: 1.1 }}
             whileTap={{ scale: 0.9 }}
             className="h-8 w-8 hidden lg:flex items-center justify-center text-muted-foreground hover:text-foreground transition-transform"
           >
-            <ChevronRight className="w-5 h-5" />
+            <ChevronRight className="w-5 h-5 rtl:rotate-180" />
           </motion.button>
         )}
       </div>
@@ -176,7 +178,7 @@ export const DashboardSidebar = () => {
             whileHover={{ scale: 1.08 }}
             whileTap={{ scale: 0.92 }}
             className="fixed top-4 left-4 rtl:left-auto rtl:right-4 z-50 h-10 w-10 flex items-center justify-center text-muted-foreground hover:text-foreground neu-panel rounded-xl active:neu-button-active"
-            aria-label="Open menu"
+            aria-label={t('common:nav.navigation')}
           >
             <Menu className="w-5 h-5" />
           </motion.button>

@@ -8,6 +8,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from sqlalchemy import Boolean, CheckConstraint, DateTime, Float, ForeignKey, Integer, JSON, Numeric, String, Text, UniqueConstraint, create_engine, event
+from sqlalchemy.engine import make_url
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 from sqlalchemy.exc import OperationalError
 from dotenv import load_dotenv
@@ -47,7 +48,9 @@ if _USE_SQLITE and not os.getenv("DB_FORCE_POSTGRES", "").lower() in {"1", "true
         pool_pre_ping=True,
         connect_args={"timeout": 10},
     )
-    LOGGER.info("DEV MODE — using local SQLite at %s (set DB_FORCE_POSTGRES=1 to override)", _SQLITE_PATH)
+    LOGGER.info("Using local SQLite at %s (set DB_FORCE_POSTGRES=1 to override)", _SQLITE_PATH)
+elif DATABASE_URL.startswith("sqlite"):
+    engine = create_engine(DATABASE_URL, pool_pre_ping=True, connect_args={"timeout": 10})
 else:
     if not DATABASE_URL:
         raise RuntimeError(
@@ -117,7 +120,10 @@ else:
             _conn.exec_driver_sql("SELECT 1")
         _probe_engine.dispose()
         engine = create_engine(DATABASE_URL, **engine_options)
-        LOGGER.info("Primary database connected successfully: %s", DATABASE_URL)
+        LOGGER.info(
+            "Primary database connected successfully: %s",
+            make_url(DATABASE_URL).render_as_string(hide_password=True),
+        )
     except Exception as _exc:
         using_postgres_fallback = True
         LOGGER.warning("Primary database unavailable — falling back to local SQLite: %s", _exc)

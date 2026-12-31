@@ -52,20 +52,20 @@ export const ThemeProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     root.classList.remove('light', 'dark');
     root.classList.add(theme);
     localStorage.setItem('theme', theme);
+  }, [theme]);
 
+  // Save only when the user picks a theme: saving on load would overwrite
+  // their stored preference with this device's default.
+  const toggleTheme = () => {
+    const next: Theme = theme === 'light' ? 'dark' : 'light';
+    setTheme(next);
     if (!user) return;
-
-    // Sync to backend (fire-and-forget)
     import('@/lib/api').then(({ fetchApi }) => {
       fetchApi('/settings', {
         method: 'PUT',
-        body: JSON.stringify({ theme }),
+        body: JSON.stringify({ theme: next }),
       }).catch(() => {});
     });
-  }, [theme, user]);
-
-  const toggleTheme = () => {
-    setTheme(prev => prev === 'light' ? 'dark' : 'light');
   };
 
   return (

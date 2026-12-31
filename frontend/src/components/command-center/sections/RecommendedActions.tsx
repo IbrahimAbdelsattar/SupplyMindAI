@@ -1,7 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { motion } from 'framer-motion';
 import type { Recommendation } from '../data/types';
-import { ConfidenceBadge } from '../shared/ConfidenceBadge';
 import { ActionButton } from '../shared/ActionButton';
 import { SectionHeader } from '../shared/SectionHeader';
 
@@ -13,10 +12,10 @@ interface RecommendedActionsProps {
 const EASE = [0.23, 1, 0.32, 1] as const;
 
 const priorityBorder: Record<string, string> = {
-  urgent: 'border-l-red-500',
-  high: 'border-l-orange-500',
-  medium: 'border-l-amber-400',
-  low: 'border-l-slate-300 dark:border-l-slate-600',
+  urgent: 'border-s-red-500',
+  high: 'border-s-orange-500',
+  medium: 'border-s-amber-400',
+  low: 'border-s-slate-300 dark:border-s-slate-600',
 };
 
 const priorityDot: Record<string, string> = {
@@ -58,24 +57,23 @@ export function RecommendedActions({ recommendations, onAction }: RecommendedAct
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.4, ease: EASE, delay: i * 0.05 }}
-            className={`neu-card border-l-4 ${priorityBorder[rec.priority]} p-4 hover:neu-lift`}
+            className={`neu-card border-s-4 ${priorityBorder[rec.priority]} p-4 neu-lift`}
           >
             <div className="flex items-start justify-between gap-3 mb-2">
               <div className="flex items-center gap-2 min-w-0">
                 <span className={`w-2 h-2 rounded-full flex-shrink-0 ${priorityDot[rec.priority]}`} aria-hidden="true" />
                 <h4 className="text-sm font-semibold text-slate-900 dark:text-white truncate">
-                  {rec.title}
+                  <bdi>{rec.title}</bdi>
                 </h4>
               </div>
-              <ConfidenceBadge value={rec.confidence} />
             </div>
 
             <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed mb-2">
-              {rec.description}
+              <bdi>{rec.description}</bdi>
             </p>
 
             <p className="text-[11px] text-blue-600 dark:text-blue-400 font-medium mb-3">
-              {rec.impact}
+              <bdi>{rec.impact}</bdi>
             </p>
 
             <div className="flex items-center justify-between gap-3">

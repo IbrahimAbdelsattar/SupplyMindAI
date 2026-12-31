@@ -22,7 +22,7 @@ services:
       - no-new-privileges:true
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-supplymind_prod}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-supplymind_secure_pass_2026}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB:-supplymind_prod}
     ports:
       - "127.0.0.1:5432:5432"
@@ -47,12 +47,12 @@ services:
     security_opt:
       - no-new-privileges:true
     environment:
-      - REDIS_PASSWORD=${REDIS_PASSWORD:-supplymind_redis_pass_2026}
-    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:-supplymind_redis_pass_2026} --maxmemory 512mb --maxmemory-policy allkeys-lru
+      - REDIS_PASSWORD=${REDIS_PASSWORD:?set REDIS_PASSWORD}
+    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:?set REDIS_PASSWORD} --maxmemory 512mb --maxmemory-policy allkeys-lru
     volumes:
       - redis_data:/data
     healthcheck:
-      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:-supplymind_redis_pass_2026}", "ping"]
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:?set REDIS_PASSWORD}", "ping"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -75,19 +75,20 @@ services:
     environment:
       - ENVIRONMENT=production
       - DEBUG=false
-      - DATABASE_URL=${DATABASE_URL:-postgresql://${POSTGRES_USER:-supplymind_prod}:${POSTGRES_PASSWORD:-supplymind_secure_pass_2026}@postgres:5432/${POSTGRES_DB:-supplymind_prod}}
-      - REDIS_URL=redis://:${REDIS_PASSWORD:-supplymind_redis_pass_2026}@redis:6379/0
+      - DATABASE_URL=${DATABASE_URL:-postgresql://${POSTGRES_USER:-supplymind_prod}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-supplymind_prod}}
+      - REDIS_URL=redis://:${REDIS_PASSWORD:?set REDIS_PASSWORD}@redis:6379/0
       - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-https://supplymind.tech,https://www.supplymind.tech,http://localhost,http://localhost:80}
       - ALLOWED_HOSTS=${ALLOWED_HOSTS:-*}
       - CLERK_SECRET_KEY=${CLERK_SECRET_KEY:-sk_live_placeholder_secret_key}
       - CLERK_PUBLISHABLE_KEY=${CLERK_PUBLISHABLE_KEY:-pk_live_Y2xlcmsuc3VwcGx5bWluZC50ZWNoJA}
-      - JWT_SECRET_KEY=${JWT_SECRET_KEY:-supplymind-production-jwt-secret-key-32chars}
+      - JWT_SECRET_KEY=${JWT_SECRET_KEY:?set JWT_SECRET_KEY (openssl rand -hex 64)}
       - LLM_PROVIDER=${LLM_PROVIDER:-omniroute}
       - OMNIROUTE_API_KEY=${OMNIROUTE_API_KEY:-}
       - OMNIROUTE_BASE_URL=${OMNIROUTE_BASE_URL:-https://omniroute.wajehni-ai.space/v1}
       - OPENROUTER_API_KEY=${OPENROUTER_API_KEY:-}
       - LLM_BASE_URL=${LLM_BASE_URL:-https://omniroute.wajehni-ai.space/v1}
-      - LLM_MODEL=${LLM_MODEL:-nvidia/nemotron-3-super-120b-a12b:free}
+      - LLM_MODEL=${LLM_MODEL:-google/gemma-4-31b-it:free}
+      - LLM_FALLBACK_MODELS
       # Agent specific model & endpoint overrides
       - INVENTORY_MODEL=${INVENTORY_MODEL:-}
       - INVENTORY_BASE_URL=${INVENTORY_BASE_URL:-}
@@ -114,7 +115,7 @@ services:
       - SUPPLYMIND_ADMIN_EMAIL=${SUPPLYMIND_ADMIN_EMAIL:-}
       - SUPPLYMIND_ADMIN_PASSWORD=${SUPPLYMIND_ADMIN_PASSWORD:-}
       - RESTRICT_CHATBOT=${RESTRICT_CHATBOT:-true}
-      - EMBEDDING_MODEL=${EMBEDDING_MODEL:-all-MiniLM-L6-v2}
+      - EMBEDDING_MODEL=${EMBEDDING_MODEL:-paraphrase-multilingual-MiniLM-L12-v2}
       - STORAGE_PATH=/app/data/storage
     depends_on:
       postgres:
@@ -179,16 +180,17 @@ services:
     command: ["celery", "-A", "worker.celery_app", "worker", "-Q", "default,ml,rag", "--loglevel=info", "--concurrency=2"]
     environment:
       - ENVIRONMENT=production
-      - DATABASE_URL=${DATABASE_URL:-postgresql://${POSTGRES_USER:-supplymind_prod}:${POSTGRES_PASSWORD:-supplymind_secure_pass_2026}@postgres:5432/${POSTGRES_DB:-supplymind_prod}}
-      - REDIS_URL=redis://:${REDIS_PASSWORD:-supplymind_redis_pass_2026}@redis:6379/0
+      - DATABASE_URL=${DATABASE_URL:-postgresql://${POSTGRES_USER:-supplymind_prod}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-supplymind_prod}}
+      - REDIS_URL=redis://:${REDIS_PASSWORD:?set REDIS_PASSWORD}@redis:6379/0
       - LLM_PROVIDER=${LLM_PROVIDER:-omniroute}
       - OMNIROUTE_API_KEY=${OMNIROUTE_API_KEY:-}
       - OMNIROUTE_BASE_URL=${OMNIROUTE_BASE_URL:-https://omniroute.wajehni-ai.space/v1}
       - LLM_BASE_URL=${LLM_BASE_URL:-https://omniroute.wajehni-ai.space/v1}
-      - LLM_MODEL=${LLM_MODEL:-nvidia/nemotron-3-super-120b-a12b:free}
+      - LLM_MODEL=${LLM_MODEL:-google/gemma-4-31b-it:free}
+      - LLM_FALLBACK_MODELS
       - ALLOWED_DOMAIN=${ALLOWED_DOMAIN:-supplymind.tech}
       - RESTRICT_CHATBOT=${RESTRICT_CHATBOT:-true}
-      - EMBEDDING_MODEL=${EMBEDDING_MODEL:-all-MiniLM-L6-v2}
+      - EMBEDDING_MODEL=${EMBEDDING_MODEL:-paraphrase-multilingual-MiniLM-L12-v2}
       - STORAGE_PATH=/app/data/storage
     depends_on:
       redis:
@@ -213,8 +215,8 @@ services:
     command: ["celery", "-A", "worker.celery_app", "beat", "--loglevel=info", "-s", "/data/celerybeat-schedule"]
     environment:
       - ENVIRONMENT=production
-      - DATABASE_URL=${DATABASE_URL:-postgresql://${POSTGRES_USER:-supplymind_prod}:${POSTGRES_PASSWORD:-supplymind_secure_pass_2026}@postgres:5432/${POSTGRES_DB:-supplymind_prod}}
-      - REDIS_URL=redis://:${REDIS_PASSWORD:-supplymind_redis_pass_2026}@redis:6379/0
+      - DATABASE_URL=${DATABASE_URL:-postgresql://${POSTGRES_USER:-supplymind_prod}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-supplymind_prod}}
+      - REDIS_URL=redis://:${REDIS_PASSWORD:?set REDIS_PASSWORD}@redis:6379/0
     depends_on:
       redis:
         condition: service_healthy

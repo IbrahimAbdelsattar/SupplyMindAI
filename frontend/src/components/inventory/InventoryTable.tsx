@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { ArrowUpDown, Package, Search } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import { List } from "react-window";
+import { List, type RowComponentProps } from "react-window";
 import { useCurrency } from "@/contexts/CurrencyContext";
 
 export interface ProductItem {
@@ -34,8 +34,11 @@ interface RowData {
   formatCurrency: (amount: number) => string;
 }
 
-const Row = React.memo((props: { index: number; style: React.CSSProperties } & RowData) => {
-  const { index, style, items, selectedId, onSelectItem, formatCurrency } = props;
+/** Shared by the header and the rows so their columns line up. */
+const GRID =
+  "grid items-center grid-cols-[minmax(90px,1fr)_minmax(160px,2fr)_minmax(100px,1fr)_minmax(90px,1fr)_minmax(80px,1fr)_minmax(110px,1fr)_minmax(110px,1fr)]";
+
+function Row({ index, style, items, selectedId, onSelectItem, formatCurrency }: RowComponentProps<RowData>) {
   const item = items[index];
 
   if (!item) return null;
@@ -44,23 +47,31 @@ const Row = React.memo((props: { index: number; style: React.CSSProperties } & R
     <div
       style={style}
       className={cn(
-        "flex items-center cursor-pointer transition-colors border-b border-border/50 text-sm",
+        GRID,
+        "cursor-pointer transition-colors border-b border-border/50 text-sm focus-visible:outline-none focus-visible:bg-muted",
         selectedId === item.product_id ? "bg-accent/20" : "hover:bg-muted/50"
       )}
+      role="button"
+      tabIndex={0}
+      aria-pressed={selectedId === item.product_id}
       onClick={() => onSelectItem(item)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onSelectItem(item);
+        }
+      }}
     >
-      <div className="flex-1 min-w-[90px] px-4 py-3 font-mono text-xs truncate">{item.product_id}</div>
-      <div className="flex-[2] min-w-[160px] px-4 py-3 font-medium truncate">{item.product_name}</div>
-      <div className="flex-1 min-w-[100px] px-4 py-3 truncate">{item.category}</div>
-      <div className="flex-1 min-w-[80px] px-4 py-3 truncate">{item.type}</div>
-      <div className="flex-1 min-w-[70px] px-4 py-3 truncate">{item.size}</div>
-      <div className="flex-1 min-w-[90px] px-4 py-3 text-right font-mono text-xs">{formatCurrency(item.min_price ?? 0)}</div>
-      <div className="flex-1 min-w-[90px] px-4 py-3 text-right font-mono text-xs">{formatCurrency(item.max_price ?? 0)}</div>
+      <div className="px-4 py-3 font-mono text-xs truncate">{item.product_id}</div>
+      <div className="px-4 py-3 font-medium truncate">{item.product_name}</div>
+      <div className="px-4 py-3 truncate">{item.category}</div>
+      <div className="px-4 py-3 truncate">{item.type}</div>
+      <div className="px-4 py-3 truncate">{item.size}</div>
+      <div className="px-4 py-3 text-end font-mono text-xs">{formatCurrency(item.min_price ?? 0)}</div>
+      <div className="px-4 py-3 text-end font-mono text-xs">{formatCurrency(item.max_price ?? 0)}</div>
     </div>
   );
-});
-
-Row.displayName = "Row";
+}
 
 export default function InventoryTable({ data, selectedId, onSelectItem }: InventoryTableProps) {
   const { t } = useTranslation();
@@ -117,24 +128,25 @@ export default function InventoryTable({ data, selectedId, onSelectItem }: Inven
   );
 
   const SortHeader = ({ field, children, className }: { field: SortField; children: React.ReactNode; className?: string }) => (
-    <div
-      className={cn("flex-1 px-4 py-3 cursor-pointer select-none flex items-center gap-1 truncate", className)}
+    <button
+      type="button"
+      className={cn("w-full px-4 py-3 select-none flex items-center gap-1 whitespace-nowrap hover:text-primary transition-colors", className)}
       onClick={() => toggleSort(field)}
     >
       {children}
       <ArrowUpDown className="h-3 w-3 text-muted-foreground shrink-0" />
-    </div>
+    </button>
   );
 
   const listHeight = Math.min(filtered.length * ROW_HEIGHT, LIST_MAX_HEIGHT);
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         <Package className="h-6 w-6 text-primary" />
-        <h1 className="text-xl font-bold text-foreground">Products</h1>
-        <span className="text-sm text-muted-foreground">{filtered.length} items</span>
-        <div className="relative ml-auto rtl:mr-auto rtl:ml-0 w-64">
+        <h1 className="text-xl font-bold text-foreground">{t("inventory:table.products")}</h1>
+        <span className="text-sm text-muted-foreground">{t("inventory:table.itemCount", { count: filtered.length })}</span>
+        <div className="relative ms-auto w-full sm:w-64">
           <Search className="absolute left-3 rtl:left-auto rtl:right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             placeholder={t('inventory:table.searchPlaceholder')}
@@ -145,29 +157,29 @@ export default function InventoryTable({ data, selectedId, onSelectItem }: Inven
       </div>
 
       <div className="overflow-x-auto rounded-lg border bg-card">
-        <div style={{ minWidth: "680px" }}>
+        <div style={{ minWidth: "760px" }}>
         <div style={{ height: listHeight + 48 }}>
-        <div className="flex items-center border-b border-border bg-muted/50 font-medium text-sm h-12">
-          <div style={{ minWidth: "90px" }} className="flex-[1]">
-            <SortHeader field="product_id">ID</SortHeader>
+        <div className={cn(GRID, "border-b border-border bg-muted/50 font-medium text-sm h-12")}>
+          <div>
+            <SortHeader field="product_id">{t("inventory:table.sku")}</SortHeader>
           </div>
-          <div style={{ minWidth: "160px" }} className="flex-[2]">
-            <SortHeader field="product_name">Name</SortHeader>
+          <div>
+            <SortHeader field="product_name">{t("inventory:table.name")}</SortHeader>
           </div>
-          <div style={{ minWidth: "100px" }} className="flex-[1]">
-            <SortHeader field="category">Category</SortHeader>
+          <div>
+            <SortHeader field="category">{t("inventory:table.category")}</SortHeader>
           </div>
-          <div style={{ minWidth: "80px" }} className="flex-[1]">
-            <SortHeader field="type">Type</SortHeader>
+          <div>
+            <SortHeader field="type">{t("inventory:table.type")}</SortHeader>
           </div>
-          <div style={{ minWidth: "70px" }} className="flex-[1]">
-            <SortHeader field="size">Size</SortHeader>
+          <div>
+            <SortHeader field="size">{t("inventory:table.size")}</SortHeader>
           </div>
-          <div style={{ minWidth: "90px" }} className="flex-[1]">
-            <SortHeader field="min_price" className="justify-end">Min Price</SortHeader>
+          <div>
+            <SortHeader field="min_price" className="justify-end">{t("inventory:table.minPrice")}</SortHeader>
           </div>
-          <div style={{ minWidth: "90px" }} className="flex-[1]">
-            <SortHeader field="max_price" className="justify-end">Max Price</SortHeader>
+          <div>
+            <SortHeader field="max_price" className="justify-end">{t("inventory:table.maxPrice")}</SortHeader>
           </div>
         </div>
 

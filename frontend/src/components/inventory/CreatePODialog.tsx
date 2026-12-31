@@ -23,8 +23,8 @@ type ProductItem = {
   product_id: string;
   product_name: string;
   category?: string;
-  current_stock: number;
-  unit_cost: number;
+  current_stock?: number;
+  unit_cost?: number;
   min_price?: number;
   reorder_point?: number;
 };
@@ -112,7 +112,9 @@ export function CreatePODialog({
             <div className="rounded-lg border p-3 bg-muted/50">
               <p className="text-sm font-medium">{product.product_name}</p>
               <div className="flex items-center gap-4 mt-1 text-xs text-muted-foreground">
-                <span>{t('po.currentStock')}: {product.current_stock}</span>
+                {product.current_stock !== undefined && (
+                  <span>{t('po.currentStock')}: {product.current_stock}</span>
+                )}
                 <span>{t('po.unitCost')}: {formatCurrency(effectiveUnitCost)}</span>
               </div>
             </div>

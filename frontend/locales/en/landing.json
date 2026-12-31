@@ -11,7 +11,12 @@
     "headline1": "Predict Demand.",
     "headline2": "Optimize Inventory.",
     "headline3Prefix": "Powering",
-    "cycleWords": ["Retail", "E-Commerce", "Manufacturing", "Pharma"],
+    "cycleWords": [
+      "Retail",
+      "E-Commerce",
+      "Manufacturing",
+      "Pharma"
+    ],
     "subheadline": "Make smarter, automated business decisions with deep AI-driven demand forecasting and inventory optimization that continually learns from your data.",
     "ctaPrimary": "View Live Dashboard",
     "ctaSecondary": "Try AI Forecast",
@@ -49,7 +54,7 @@
     "dataCollection": "Data Collection",
     "dataCollectionDesc": "Real-time ingestion of sales, inventory, and market data from multiple sources.",
     "aiForecasting": "AI Forecasting",
-    "aiForecastingDesc": "Deep learning models analyze patterns and predict future demand with 95%+ accuracy.",
+    "aiForecastingDesc": "Forecasts demand for every product and shows the accuracy it measured on your own past sales.",
     "optimizationEngine": "Optimization Engine",
     "optimizationEngineDesc": "Mathematical optimization algorithms determine optimal inventory levels.",
     "businessDecisions": "Business Decisions",

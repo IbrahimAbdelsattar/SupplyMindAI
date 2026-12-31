@@ -22,7 +22,7 @@ const Login = () => {
     setError('');
 
     if (!email.trim() || !password.trim()) {
-      setError('Please enter both email and password.');
+      setError(t('common:login.missing'));
       return;
     }
 
@@ -31,7 +31,7 @@ const Login = () => {
       await login(email.trim(), password);
       navigate('/dashboard', { replace: true });
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Login failed. Please try again.');
+      setError(err instanceof Error ? err.message : t('common:login.failed'));
     } finally {
       setIsSubmitting(false);
     }
@@ -69,12 +69,13 @@ const Login = () => {
                   type="button"
                   onClick={() => navigate('/')}
                   className="neu-btn w-9 h-9 flex items-center justify-center rounded-xl text-muted-foreground hover:text-foreground transition-colors text-sm active:scale-[0.97]"
+                  aria-label={t('common:backToHome')}
                 >
-                  <ArrowLeft className="w-4 h-4" />
+                  <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
                 </button>
                 <div>
-                  <h2 className="text-xl font-bold text-foreground">Sign In</h2>
-                  <p className="text-sm text-muted-foreground">Enter your credentials to access the dashboard.</p>
+                  <h2 className="text-xl font-bold text-foreground">{t('common:login.title')}</h2>
+                  <p className="text-sm text-muted-foreground">{t('common:login.subtitle')}</p>
                 </div>
               </div>
             </div>
@@ -87,7 +88,7 @@ const Login = () => {
 
             <div className="space-y-2">
               <label htmlFor="email" className="text-sm font-medium text-foreground">
-                Email
+                {t('common:login.email')}
               </label>
               <input
                 id="email"
@@ -104,24 +105,24 @@ const Login = () => {
 
             <div className="space-y-2">
               <label htmlFor="password" className="text-sm font-medium text-foreground">
-                Password
+                {t('common:login.password')}
               </label>
               <div className="relative">
                 <input
                   id="password"
                   type={showPassword ? 'text' : 'password'}
                   autoComplete="current-password"
-                  placeholder="Enter your password"
+                  placeholder={t('common:login.passwordPlaceholder')}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   disabled={isSubmitting}
-                  className="neu-basin w-full px-4 py-3 pr-11 rounded-xl bg-background text-foreground placeholder:text-muted-foreground/60 border border-border/50 focus:border-primary/50 focus:ring-0 focus:outline-none transition-colors"
+                  className="neu-basin w-full px-4 py-3 pe-11 rounded-xl bg-background text-foreground placeholder:text-muted-foreground/60 border border-border/50 focus:border-primary/50 focus:ring-0 focus:outline-none transition-colors"
                 />
                 <button
                   type="button"
-                  tabIndex={-1}
+                  aria-label={t(showPassword ? 'common:login.hidePassword' : 'common:login.showPassword')}
                   onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
+                  className="absolute end-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
                 >
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
@@ -136,12 +137,12 @@ const Login = () => {
               {isSubmitting ? (
                 <>
                   <span className="w-4 h-4 border-2 border-primary-foreground/30 border-t-primary-foreground rounded-full animate-spin" />
-                  Signing in...
+                  {t('common:login.submitting')}
                 </>
               ) : (
                 <>
                   <LogIn className="w-4 h-4" />
-                  Sign In
+                  {t('common:login.title')}
                 </>
               )}
             </button>
@@ -149,7 +150,7 @@ const Login = () => {
         </div>
 
         <p className="mt-6 text-xs text-muted-foreground/70 text-center max-w-[320px]">
-          Contact your administrator if you need an account or have trouble signing in.
+          {t('common:login.help')}
         </p>
       </motion.div>
     </div>

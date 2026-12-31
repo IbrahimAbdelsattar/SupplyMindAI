@@ -15,13 +15,13 @@ function animProps(reduceMotion: boolean) {
 function staggerProps(reduceMotion: boolean) {
   return reduceMotion
     ? { initial: { opacity: 1 }, whileInView: { opacity: 1 }, viewport: { once: true }, transition: { duration: 0 } }
-    : staggerContainer;
+    : { variants: staggerContainer, initial: 'hidden', whileInView: 'visible', viewport: { once: true, margin: '-80px' } };
 }
 
 function staggerChildProps(reduceMotion: boolean) {
   return reduceMotion
     ? { initial: { opacity: 1 }, whileInView: { opacity: 1 }, viewport: { once: true }, transition: { duration: 0 } }
-    : staggerItem;
+    : { variants: staggerItem };
 }
 
 const MILESTONE_ICONS = [Lightbulb, Rocket, Users, Globe];

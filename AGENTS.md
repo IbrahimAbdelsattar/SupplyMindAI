@@ -141,18 +141,29 @@ Use these utility classes for consistent neumorphism:
 - `knowledge/copilot.py`: Removed redundant 6-source semantic_search calls (already done by `rag_query()`)
 
 ### Streaming (SSE)
-- `backend/services/streaming.py`: Shared SSE streaming module
-  - `stream_insights()`: CSV stats → SHAP features → LLM astream → `status`/`token`/`result`/`done` events
-  - `stream_forecast_reasoning()`: Forecast context → LLM astream → `status`/`token`/`result`/`done` events
-  - `_safe_parse_insights()` / `_safe_parse_forecast()`: Robust JSON extraction with markdown fence stripping
-- Backend endpoints:
-  - `POST /api/v1/insights/generate/stream` → `StreamingResponse(stream_insights())`
-  - `POST /api/v1/forecast/reasoning/stream` → `StreamingResponse(stream_forecast_reasoning())`
-- Frontend:
-  - `frontend/src/lib/stream.ts`: `consumeSSE<T>(endpoint, { method, body, callbacks })` — fetch+ReadableStream consumer with JWT auth
-  - `AIInsights.tsx`: `useCallback` + `consumeSSE('/insights/generate/stream', ...)`
-  - `Forecasting.tsx`: `useCallback` + `consumeSSE('/forecast/reasoning/stream', ...)`
-- SSE event types: `status` (progress), `token` (incremental text), `result` (final JSON), `error`, `done`
+- `backend/llm/sse.py`: `sse_response(events)` is the only way to stream. `events` yields dicts with a `type`:
+  `status` (`code` + English `message`), `token` (`text`), `result` (final JSON), `error` (`code` + `message`).
+  It adds `done` with `elapsed_ms`, sends a comment every 10 s while the model thinks, and stops the model when the reader leaves
+- Streams are native `astream()`; database, SHAP and tool work goes through `asyncio.to_thread()`. Never block in an `async def`
+- Error codes live in `backend/llm/errors.py` (`blocked`, `unavailable`, `failed`). Never put an exception's text in a response; the UI translates `ai:errors.<code>` and `ai:status.<code>`
+- `backend/llm/structured.py`: `complete_json()` / `stream_json()` for calls whose answer is one JSON object
+- `GuardrailsMiddleware` must pass `text/event-stream` through untouched; `StreamGate` (`ai/orchestrator/response_validator.py`) holds back secrets in streamed chat instead
+- Frontend: `lib/stream.ts` (`consumeSSE`), `hooks/useAiAnalysis.ts` (insights, forecast analysis), `hooks/useAssistantChat.ts` (both chats). Use the hooks; they cancel, cache and translate
+
+### Models and fallbacks
+- `backend/llm/client.py`: `build_chat_model()` builds every chat model with `.with_fallbacks()`. `LLM_FALLBACK_MODELS` is a comma-separated list; empty turns fallbacks off
+- Free models disappear from gateways without notice: when changing `DEFAULT_MODEL`, check the list the gateway publishes
+
+### Assistants
+- `ai/orchestrator/agent_factory.py`: up to `MAX_TOOL_ROUNDS` (3) tool rounds, then a last call with `tool_choice="none"` that has to answer
+- Question and answer are saved together (`ConversationManager.save_exchange`); memories have one key per question, 200 per user and agent
+
+### Knowledge base
+- `knowledge/ingestion.py`: a document with a `source_id` replaces the earlier one of the same owner and type; unchanged text is skipped
+- `knowledge/indexing.py`: shared documents (platform guide, stock profiles, forecasts, model quality). `knowledge/platform_guide.md` is what the support assistant knows about the UI: **update it, in both languages, when a page changes**
+- `knowledge/hooks.py`: keeps it current after startup, data sync, stock changes, retraining, insights and reports. Insights and reports are private to their author. `KNOWLEDGE_INDEXING=false` turns it off (tests do)
+- Pass `source_type=TOPICS[...]` from `knowledge/search.py` for "everything about inventory"
+- The embedding model is multilingual because users ask in Arabic about English documents. Changing it needs a new `KNOWLEDGE_MATCH_THRESHOLD`; old vectors are ignored and rebuilt at the next start
 
 ### Key Files
 - `backend/llm/cache.py` — Response cache
@@ -165,6 +176,6 @@ Use these utility classes for consistent neumorphism:
 - `backend/agents/copilot_graph.py` — Copilot graph with iteration limits
 - `backend/knowledge/rag.py` — Canonical RAG (with caching)
 - `backend/knowledge/copilot.py` — Copilot with cleaned-up fallback
-- `backend/knowledge/stream.py` — Streaming with monitoring
-- `backend/services/streaming.py` — Shared SSE streaming module
+- `backend/llm/sse.py`, `errors.py`, `structured.py` — Streaming, error codes, JSON answers
+- `backend/knowledge/indexing.py`, `hooks.py`, `platform_guide.md` — What the assistants know
 

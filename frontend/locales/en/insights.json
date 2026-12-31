@@ -33,8 +33,7 @@
     "title": "Key Insights",
     "description": "AI-discovered patterns and recommendations",
     "empty": "No insights yet. Click Generate AI Insights above.",
-    "factorLabel": "Factor:",
-    "confidence": "Confidence"
+    "evidence": "Based on:"
   },
   "chat": {
     "title": "Strategic Insights Assistant",
@@ -44,5 +43,18 @@
     "inputPlaceholder": "Type your question...",
     "send": "Send",
     "error": "Unable to reach the insights service."
+  },
+  "impact": {
+    "high": "High impact",
+    "medium": "Medium impact",
+    "low": "Low impact"
+  },
+  "factor": {
+    "demand": "Demand",
+    "stock": "Stock",
+    "seasonality": "Seasonality",
+    "variability": "Variability",
+    "supplier": "Supplier",
+    "model": "Forecast model"
   }
 }

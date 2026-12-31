@@ -6,17 +6,26 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, EmailStr
 
 from backend.auth.audit import log_login_failure, log_login_success
-from backend.auth.dependencies import _get_client_ip, _utc_now, get_current_user
+from backend.auth.dependencies import _get_client_ip, _utc_now, get_current_user_pending_password
 from backend.auth.passwords import verify_password, hash_password
 from backend.auth.tokens import create_access_token, create_refresh_token, decode_token
 from backend.db import User, RefreshToken, get_db
+from backend.guardrails.config import GuardrailsConfig
 from backend.guardrails.rate_limiter import RateLimiter
 from backend.knowledge.auth import AuthUser
 
 logger = logging.getLogger("backend.routers.login")
 
 router = APIRouter(prefix="/auth", tags=["Auth"])
-rate_limiter = RateLimiter()
+
+# Credential checks get a far tighter budget than ordinary API traffic. Buckets
+# are per client IP, so one attacker cannot lock everyone else out of login.
+rate_limiter = RateLimiter(GuardrailsConfig(rate_limit_burst=20, rate_limit_per_minute=10))
+
+
+def _as_utc(value: datetime) -> datetime:
+    """SQLite drops tzinfo, so stored timestamps come back naive (they are UTC)."""
+    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
 
 
 class LoginRequest(BaseModel):
@@ -43,7 +52,7 @@ def login(request: Request, response: Response, payload: LoginRequest):
         user = db.query(User).filter(User.email == payload.email).first()
         now = _utc_now()
 
-        if user and user.locked_until and user.locked_until > now:
+        if user and user.locked_until and _as_utc(user.locked_until) > now:
             raise HTTPException(
                 status_code=423, 
                 detail="Account temporarily locked due to repeated failed logins. Try again later."
@@ -143,7 +152,7 @@ def refresh_token(request: Request, response: Response, payload: RefreshRequest 
     db = next(get_db())
     try:
         rt = db.query(RefreshToken).filter(RefreshToken.token_hash == token_hash).first()
-        if not rt or rt.is_revoked or rt.expires_at < _utc_now():
+        if not rt or rt.is_revoked or _as_utc(rt.expires_at) < _utc_now():
             raise HTTPException(status_code=401, detail="Refresh token revoked or expired")
 
         user = db.query(User).filter(User.id == rt.user_id).first()
@@ -221,11 +230,15 @@ def logout(request: Request, response: Response, payload: LogoutRequest | None =
 
 @router.post("/change-password")
 def change_password(
-    payload: ChangePasswordRequest, 
-    auth_user: AuthUser = Depends(get_current_user)
+    payload: ChangePasswordRequest,
+    auth_user: AuthUser = Depends(get_current_user_pending_password)
 ):
+    if not rate_limiter.check(user_id=auth_user.id, endpoint="change-password").passed:
+        raise HTTPException(status_code=429, detail="Too many attempts. Please try again shortly.")
     if len(payload.new_password) < 10:
         raise HTTPException(status_code=400, detail="New password must be at least 10 characters long")
+    if payload.new_password == payload.current_password:
+        raise HTTPException(status_code=400, detail="New password must be different from the current password")
 
     db = next(get_db())
     try:

@@ -24,6 +24,7 @@ from typing import Optional
 
 from fastapi import Request, HTTPException, Depends
 
+from backend.auth.client_ip import get_client_ip as _get_client_ip
 from backend.auth.tokens import decode_token
 
 from backend.auth.rbac import (
@@ -50,20 +51,17 @@ def _utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def _get_client_ip(request: Request) -> str:
-    """Extract client IP from request headers or connection."""
-    forwarded = request.headers.get("X-Forwarded-For")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
-    if request.client:
-        return request.client.host
-    return "unknown"
+# The frontend matches on this to send the user to the change-password page.
+PASSWORD_CHANGE_REQUIRED = "Password change required"
 
 
 # ── Core Dependency: get_current_user ──────────────────────────────────────────
 
-async def _get_current_user(request: Request) -> AuthUser:
-    """Enterprise auth chain: local JWT → DB lookup → active check → RBAC."""
+async def get_current_user_pending_password(request: Request) -> AuthUser:
+    """Authenticate, but admit users who still have to replace a temporary password.
+
+    Only the change-password endpoint should depend on this directly.
+    """
     auth_header = request.headers.get("Authorization")
     if not auth_header or not auth_header.startswith("Bearer "):
         raise HTTPException(status_code=401, detail="Missing Authorization header")
@@ -107,6 +105,7 @@ async def _get_current_user(request: Request) -> AuthUser:
             "role": user.role,
             "is_active": user.is_active,
             "department": user.department,
+            "must_change_password": user.must_change_password,
         }
 
         auth_user = AuthUser(
@@ -123,6 +122,14 @@ async def _get_current_user(request: Request) -> AuthUser:
 
     finally:
         db.close()
+
+
+async def _get_current_user(request: Request) -> AuthUser:
+    """Enterprise auth chain: local JWT → DB lookup → active check → password check."""
+    user = await get_current_user_pending_password(request)
+    if user.app_metadata.get("must_change_password"):
+        raise HTTPException(status_code=403, detail=PASSWORD_CHANGE_REQUIRED)
+    return user
 
 
 # ── Permission Dependency Factory ──────────────────────────────────────────────

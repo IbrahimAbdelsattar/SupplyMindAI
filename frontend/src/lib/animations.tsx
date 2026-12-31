@@ -8,6 +8,8 @@ import * as React from 'react';
 
 // ── Easing Curves ──────────────────────────────────────────────
 export const EASE_OUT = 'cubic-bezier(0.23, 1, 0.32, 1)';
+/** EASE_OUT as Framer Motion control points. */
+export const EASE_OUT_CURVE: [number, number, number, number] = [0.23, 1, 0.32, 1];
 export const EASE_IN_OUT = 'cubic-bezier(0.77, 0, 0.175, 1)';
 export const EASE_DRAWER = 'cubic-bezier(0.32, 0.72, 0, 1)';
 export const EASE_SPRING = 'cubic-bezier(0.34, 1.56, 0.64, 1)';
@@ -45,7 +47,7 @@ export const staggerItem = {
   visible: {
     opacity: 1,
     y: 0,
-    transition: { duration: 0.4, ease: [0.23, 1, 0.32, 1] },
+    transition: { duration: 0.4, ease: EASE_OUT_CURVE },
   },
 };
 
@@ -54,14 +56,14 @@ export const viewportFadeUp = {
   initial: { opacity: 0, y: 24 },
   whileInView: { opacity: 1, y: 0 },
   viewport: { once: true, margin: '-80px' },
-  transition: { duration: 0.5, ease: [0.23, 1, 0.32, 1] },
+  transition: { duration: 0.5, ease: EASE_OUT_CURVE },
 };
 
 export const viewportFadeScale = {
   initial: { opacity: 0, scale: 0.95 },
   whileInView: { opacity: 1, scale: 1 },
   viewport: { once: true, margin: '-80px' },
-  transition: { duration: 0.5, ease: [0.23, 1, 0.32, 1] },
+  transition: { duration: 0.5, ease: EASE_OUT_CURVE },
 };
 
 // ── 3D Transform Helpers ────────────────────────────────────────

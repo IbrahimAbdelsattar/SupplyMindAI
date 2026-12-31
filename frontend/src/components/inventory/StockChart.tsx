@@ -1,7 +1,6 @@
 import { useMemo } from "react";
 import { motion } from "framer-motion";
 import { Bar, BarChart, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import type { InventoryItem } from "./InventoryTable";
 import { cn } from "@/lib/utils";
 import { useTranslation } from "react-i18next";
 
@@ -14,6 +13,12 @@ export interface InventorySummary {
   criticalProducts: number;
   lowProducts: number;
   healthyProducts: number;
+}
+
+interface InventoryItem {
+  category: string;
+  stock: number;
+  active: boolean;
 }
 
 interface StockChartProps {

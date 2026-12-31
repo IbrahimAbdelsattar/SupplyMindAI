@@ -7,25 +7,30 @@ The **Retrieval-Augmented Generation (RAG)** pipeline grounding SupplyMind AI is
 ## Ingestion Pipeline
 
 ```
-Operational event (forecast, inventory, insight, report)
+Startup, data sync, stock change, retraining, new insight or report
         │
         ▼
-   hooks.py (async thread pool)
+   hooks.py (one background thread, in order)
         │
         ▼
-   ingestion.py → documents + embeddings (384-dim, MiniLM)
+   indexing.py (shared documents built from live data and platform_guide.md)
+        │
+        ▼
+   ingestion.py → documents + embeddings (384-dim, paraphrase-multilingual-MiniLM-L12-v2)
         │
         ▼
    SQL Database (SQLite / PostgreSQL) using cosine similarity
 ```
 
 During ingestion, documents are classified with a `source_type` category matching the origin event:
-* `inventory`: Live stock thresholds, EOQ policies, warehouse stats.
-* `forecast`: Prediction metrics, trend targets, supplier statistics.
-* `insight`: Explanations and SHAP summaries.
-* `report`: Monthly/weekly logistical summaries.
-* `mlops`: Model drift logs.
-* `general`: Onboarding materials, FAQs, user manuals, navigational guides.
+* `inventory`: One stock profile per product: stock, coverage, reorder point, suggested order, supplier.
+* `forecast`: The coming months per product, with the likely range and measured accuracy.
+* `insight`: AI insights, private to the user who generated them.
+* `report`: The latest report of each kind, private to the user who generated it.
+* `mlops`: Model accuracy against the baseline, training date and drift.
+* `general`: The platform guide (`knowledge/platform_guide.md`), in English and Arabic.
+
+A document replaces the earlier version with the same owner, type and `source_id`; unchanged text is not embedded again. Shared documents of products that no longer exist are removed. The multilingual model lets Arabic questions find English documents.
 
 ---
 
@@ -70,7 +75,7 @@ LLM Generation (Temperature 0.1)
 
 ## Retrieval Parameters & Performance
 
-* **Similarity Threshold**: Search results are filtered to match a cosine similarity threshold of at least `KNOWLEDGE_MATCH_THRESHOLD` (default `0.35`).
-* **Match Count Limits**: Chunks are capped at `KNOWLEDGE_MATCH_COUNT` (default `5` chunks) to respect token input budgets.
+* **Similarity Threshold**: Search results are filtered to match a cosine similarity threshold of at least `KNOWLEDGE_MATCH_THRESHOLD` (default `0.30`, measured for the default embedding model). When a product is named, everything stored about it qualifies.
+* **Match Count Limits**: Documents are capped at `KNOWLEDGE_MATCH_COUNT` (default `8`), each with only its matching passages, to respect token input budgets.
 * **Embedding Cache**: Embedding generation is optimized using an in-memory SHA-256 cache, eliminating redundant model evaluations.
-* **Groundedness**: If the ContextBuilder returns no matching knowledge docs and there is no operational database snapshot, the system returns a safe boundary warning: *"I don't have indexed knowledge for that query yet."*
+* **Groundedness**: If the ContextBuilder returns no matching knowledge docs and there is no operational database snapshot, the answer carries `error: "no_knowledge"` instead of a guess.

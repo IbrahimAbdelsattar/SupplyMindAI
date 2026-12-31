@@ -24,7 +24,7 @@ export function useReports() {
   const { data: invData, isLoading: invLoading } = useQuery({
     queryKey: ['inventory-list'],
     queryFn: () =>
-      apiFetch<{ summary: InventorySummary; items: unknown[] }>('/inventory'),
+      apiFetch<{ summary: InventorySummary; items: unknown[] }>('/inventory/'),
   });
 
   const { data: recommendations = [], isLoading: recLoading } = useQuery({
@@ -34,9 +34,9 @@ export function useReports() {
   });
 
   const { data: products = [], isLoading: prodLoading } = useQuery({
-    queryKey: ['products-list'],
+    queryKey: ['products'],
     queryFn: () =>
-      apiFetch<{ products: ForecastPrediction[] }>('/data/products').then((r) => r.products),
+      apiFetch<ForecastPrediction[]>('/data/products'),
   });
 
   const generateMutation = useMutation({

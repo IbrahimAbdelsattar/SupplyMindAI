@@ -39,6 +39,7 @@ type InventoryRecommendation = {
   reorderPoint: number;
   reorderQty: number;
   safetyStock: number;
+  targetStock: number;
   leadTime: number;
   costSavings: number;
   riskLevel: 'low' | 'medium' | 'high';
@@ -71,7 +72,7 @@ const Inventory = () => {
       const body = {
         product_id: item.product_id,
         quantity: item.reorderQty,
-        reason: `restock_to_optimal (${item.currentStock} -> ${item.reorderQty})`,
+        reason: `restock_to_optimal (${item.currentStock} -> ${item.currentStock + item.reorderQty})`,
       };
       return apiFetch<{ success: boolean }>('/inventory/update', {
         method: 'POST',
@@ -123,7 +124,7 @@ const Inventory = () => {
           const product = products.find((p) => p.product_id === match.product_id);
           if (product) {
             setSelectedProduct(product);
-            setPoSuggestedQty(match.reorderQty);
+            setPoSuggestedQty(match.reorderQty || undefined);
             setShowCreatePO(true);
             matched = true;
           }
@@ -139,7 +140,7 @@ const Inventory = () => {
           if (product) {
             setSelectedProduct(product);
             const optMatch = inventoryRecommendations.find((r) => r.product_id === product.product_id);
-            setPoSuggestedQty(optMatch?.reorderQty || 100);
+            setPoSuggestedQty(optMatch?.reorderQty || undefined);
             setShowCreatePO(true);
           }
         }
@@ -161,7 +162,7 @@ const Inventory = () => {
     () => inventoryRecommendations.map((item) => ({
       name: item.product_name.split(' ').slice(0, 2).join(' '),
       current: item.currentStock,
-      optimal: item.reorderPoint + item.safetyStock,
+      optimal: item.targetStock,
     })),
     [inventoryRecommendations]
   );
@@ -176,7 +177,7 @@ const Inventory = () => {
           subtitle={t('inventory:subtitle')} 
         />
 
-        <main className="flex-1 p-3 sm:p-6 space-y-4 sm:space-y-6 overflow-y-auto">
+        <main className="flex-1 p-3 pb-24 sm:p-6 sm:pb-24 space-y-4 sm:space-y-6 overflow-y-auto">
           <nav aria-label={t('bom:inventoryViews')} className="flex flex-wrap gap-2">
             <Button asChild variant={showRawMaterials ? 'outline' : 'default'} size="sm">
               <Link to="/inventory" aria-current={showRawMaterials ? undefined : 'page'}>{t('bom:finishedProducts')}</Link>
@@ -278,14 +279,16 @@ const Inventory = () => {
           </motion.div>
 
           {/* AI Chat Assistant — Full Width below the table */}
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.4, delay: 0.35 }}
-            className="h-[420px]"
-          >
-            <ChatBot focusedItem={selectedProduct} />
-          </motion.div>
+          {userRole !== 'viewer' && (
+            <motion.div
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.4, delay: 0.35 }}
+              className="h-[420px]"
+            >
+              <ChatBot focusedItem={selectedProduct} />
+            </motion.div>
+          )}
 
           {/* AI Recommendations */}
           <motion.div
@@ -315,26 +318,26 @@ const Inventory = () => {
                             variant={
                               item.riskLevel === 'high'
                                 ? 'destructive'
-                                : item.riskLevel === 'medium'
-                                ? 'secondary'
                                 : 'outline'
                             }
-                            className="text-xs"
+                            className={cn('text-xs', item.riskLevel === 'medium' && 'border-warning/50 text-warning')}
                           >
                             {t('inventory:riskLevel.' + item.riskLevel)}
                           </Badge>
                         </div>
                         <div className="flex items-center gap-2">
-                          <div className="text-right hidden sm:block">
-                            <p className="text-xs text-muted-foreground">{t('inventory:aiRecommendations.savings')}</p>
-                            <p className="text-sm sm:text-lg font-bold text-success">
-                              +{formatCurrency(item.costSavings)}
-                            </p>
-                          </div>
+                          {item.costSavings > 0 && (
+                            <div className="text-right hidden sm:block">
+                              <p className="text-xs text-muted-foreground">{t('inventory:aiRecommendations.savings')}</p>
+                              <p className="text-sm sm:text-lg font-bold text-success">
+                                +{formatCurrency(item.costSavings)}
+                              </p>
+                            </div>
+                          )}
                           {isAllowedToApply && (
-                            <Button size="sm" className="gap-1 h-8 text-xs sm:text-sm" onClick={() => applyMutation(item)} disabled={isApplying}>
-                              {t('inventory:aiRecommendations.apply')}
-                              <ArrowRight className="w-3 h-3 sm:w-4 sm:h-4" />
+                            <Button size="sm" className="gap-1 h-8 text-xs sm:text-sm" onClick={() => applyMutation(item)} disabled={isApplying || item.reorderQty <= 0}>
+                              {t(item.reorderQty > 0 ? 'inventory:aiRecommendations.apply' : 'inventory:aiRecommendations.enoughStock')}
+                              {item.reorderQty > 0 && <ArrowRight className="w-3 h-3 sm:w-4 sm:h-4 rtl:rotate-180" />}
                             </Button>
                           )}
                         </div>
@@ -366,21 +369,23 @@ const Inventory = () => {
 
                       <div className="flex items-center justify-between sm:hidden text-xs text-muted-foreground">
                         <span>{t('inventory:aiRecommendations.leadTime', { days: item.leadTime })}</span>
-                        <span className="font-bold text-success">+{formatCurrency(item.costSavings)}</span>
+                        {item.costSavings > 0 && (
+                          <span className="font-bold text-success">+{formatCurrency(item.costSavings)}</span>
+                        )}
                       </div>
 
                       <div className="pt-3 border-t border-border">
                         <div className="flex items-center justify-between text-xs sm:text-sm mb-1.5">
                           <span className="text-muted-foreground">{t('inventory:aiRecommendations.stockLevel')}</span>
                           <span className="font-medium">
-                            {item.reorderPoint + item.safetyStock > 0
-                              ? Math.round((item.currentStock / (item.reorderPoint + item.safetyStock)) * 100)
-                              : 0}%
+                            {item.targetStock > 0
+                              ? `${Math.round((item.currentStock / item.targetStock) * 100)}%`
+                              : '—'}
                           </span>
                         </div>
                         <Progress 
-                          value={item.reorderPoint + item.safetyStock > 0
-                            ? Math.min(100, (item.currentStock / (item.reorderPoint + item.safetyStock)) * 100)
+                          value={item.targetStock > 0
+                            ? Math.min(100, (item.currentStock / item.targetStock) * 100)
                             : 0}
                           className="h-1.5 sm:h-2"
                         />

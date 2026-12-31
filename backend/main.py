@@ -104,7 +104,7 @@ from contextlib import asynccontextmanager
 def _start_monthly_retraining_loop():
     import threading
     import time
-    from ml_platform.models.demand_forecasting_pipeline import METRICS_OUT, ForecastModel
+    from ml_platform.models.demand_forecasting_pipeline import METRICS_OUT
 
     def _loop():
         # Wait a bit after startup for DB migrations and uvicorn startup to complete
@@ -126,10 +126,8 @@ def _start_monthly_retraining_loop():
                 now = datetime.now(timezone.utc) if (last_trained and last_trained.tzinfo) else datetime.now()
                 if last_trained is None or (now - last_trained).days >= 30:
                     logger.info("[ML] Scheduled monthly retraining triggered automatically...")
-                    model = ForecastModel()
-                    model.fit()
-                    import backend.globals as bg
-                    bg.ML_MODEL = model
+                    from backend.services.model_training import retrain_and_activate
+                    retrain_and_activate(wait=True)
                     logger.info("[ML] Scheduled monthly retraining completed successfully.")
             except Exception as e:
                 logger.error("[ML] Scheduled monthly retraining failed: %s", e)
@@ -148,7 +146,14 @@ async def lifespan(app: FastAPI):
     load_environment()
 
     # Required Environment Variables Validation
-    required_vars = ["DATABASE_URL", "REDIS_URL"]
+    # The API itself never talks to Redis (only the Celery worker does), and
+    # DATABASE_URL is not needed when SQLite is chosen explicitly. Requiring them
+    # would push such deployments into ENVIRONMENT=development, which switches off
+    # rate limiting, output guardrails and HSTS.
+    use_sqlite = os.getenv("DB_USE_SQLITE", "").lower() in {"1", "true", "yes", "on"}
+    if not os.getenv("REDIS_URL"):
+        logger.warning("REDIS_URL not set — background worker tasks are unavailable")
+    required_vars = [] if use_sqlite else ["DATABASE_URL"]
     missing_vars = [var for var in required_vars if not os.getenv(var)]
     if missing_vars:
         logger.error("❌ CRITICAL: Missing required environment variables: %s", missing_vars)
@@ -268,7 +273,13 @@ async def lifespan(app: FastAPI):
     logger.info("  Docs        : http://localhost:%s/docs", port)
     logger.info("  Health      : http://localhost:%s/api/v1/health", port)
     logger.info("=" * 60)
-    
+
+    if rag_ok:
+        # Last, because it reads the forecasts loaded above, and in the background, because
+        # the first start may have to download the embedding model.
+        from backend.knowledge import hooks
+        hooks.on_startup()
+
     yield
     
     logger.info("Shutting down SupplyMindAI Backend...")
@@ -285,16 +296,6 @@ app = FastAPI(
     redoc_url="/redoc" if ENVIRONMENT != "production" else None,
     openapi_url="/openapi.json" if ENVIRONMENT != "production" else None,
 )
-
-# Add CORS middleware
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=ALLOWED_ORIGINS,
-    allow_credentials=True,
-    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["*"],
-)
-app.add_middleware(TrustedHostMiddleware, allowed_hosts=ALLOWED_HOSTS)
 
 # -----------------------------------------------------------------------------
 # Guardrails Middleware + shared monitor
@@ -379,15 +380,18 @@ from fastapi.exceptions import RequestValidationError
 
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(request: Request, exc: RequestValidationError):
+    # Pydantic echoes the submitted value in "input" (and "ctx"), which for the
+    # auth routes means passwords. Keep those out of both logs and responses.
+    errors = [{key: err[key] for key in ("type", "loc", "msg") if key in err} for err in exc.errors()]
     logger.warning(
         "🚫 SUCCESS_FAIL_AUDIT | VALIDATION FAILURE | Request: %s %s | Errors: %s",
         request.method,
         request.url.path,
-        json.dumps(exc.errors())
+        json.dumps(errors)
     )
     return JSONResponse(
         status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-        content={"detail": exc.errors(), "body": exc.body}
+        content={"detail": errors}
     )
 
 @app.exception_handler(HTTPException)
@@ -486,6 +490,18 @@ async def log_requests(request: Request, call_next):
         raise exc
 
 
+# Starlette runs the most recently added middleware first. These two go last so
+# that host checks happen before any work, and CORS headers are present even on
+# 400/429 responses produced by the middleware above.
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=ALLOWED_HOSTS)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=ALLOWED_ORIGINS,
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["*"],
+)
+
 
 @app.get("/api/v1/health")
 def health() -> dict[str, Any]:
@@ -535,6 +551,10 @@ def health() -> dict[str, Any]:
         k_settings = None
         knowledge_ok = False
 
+    # Retraining replaces the model in backend.globals, so read it from there.
+    import backend.globals as bg
+    ml_service = bg.ML_MODEL
+
     return {
         "status": "ok",
         "backend": "healthy",
@@ -548,8 +568,8 @@ def health() -> dict[str, Any]:
         "time": datetime.now(timezone.utc).isoformat(),
         "components": {
             "data_csv": data_ok,
-            "ml_model": ML_MODEL is not None,
-            "ml_trained": bool(ML_MODEL and getattr(ML_MODEL, "is_trained_model_loaded", False)),
+            "ml_model": ml_service is not None,
+            "ml_trained": bool(getattr(ml_service, "is_trained_model_loaded", False)),
             "omniroute_key": llm_available,
             "openrouter_key": llm_available,
             "knowledge_configured": bool(k_settings and k_settings.is_configured),

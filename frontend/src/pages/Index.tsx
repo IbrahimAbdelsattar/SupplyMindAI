@@ -25,7 +25,7 @@ function fadeUpProps(reduceMotion: boolean) {
 // Cinematic Intro Overlay Component
 const IntroVideoOverlay = ({ onComplete }: { onComplete: () => void }) => {
   const videoRef = useRef<HTMLVideoElement>(null);
-  const fallbackTimeoutRef = useRef<NodeJS.Timeout>();
+  const fallbackTimeoutRef = useRef<ReturnType<typeof setTimeout>>();
 
   useEffect(() => {
     const video = videoRef.current;

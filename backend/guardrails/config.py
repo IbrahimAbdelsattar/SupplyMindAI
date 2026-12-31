@@ -88,7 +88,7 @@ class GuardrailsConfig(BaseModel):
     ])
 
     allowed_models: list[str] = Field(default_factory=lambda: [
-        "nvidia/nemotron-3-super-120b-a12b:free",
+        "google/gemma-4-31b-it:free",
     ])
 
     monitor_slow_queries_ms: int = 5000

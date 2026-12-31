@@ -13,7 +13,9 @@
     },
     "noUsers": "No users found.",
     "empty": "No users found. Create your first user to get started.",
-    "userCount": "{count} users"
+    "userCount": "{{count}} users",
+    "directory": "User directory",
+    "actionsFor": "Actions for {{name}}"
   },
   "role": {
     "admin": "Admin",
@@ -56,7 +58,8 @@
   "confirm": {
     "deactivateTitle": "Deactivate User",
     "deactivateDesc": "This will prevent the user from logging in. This action can be reversed later.",
-    "deactivateButton": "Deactivate"
+    "deactivateButton": "Deactivate",
+    "activateTitle": "Activate User"
   },
   "toast": {
     "created": "User created",
@@ -69,5 +72,11 @@
     "passwordResetDesc": "A new temporary password has been generated.",
     "error": "Error",
     "errorDesc": "Something went wrong. Please try again."
+  },
+  "stats": {
+    "total": "Total accounts",
+    "active": "Active users",
+    "admins": "Admins",
+    "deactivated": "Deactivated"
   }
 }

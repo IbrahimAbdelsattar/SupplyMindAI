@@ -83,6 +83,17 @@ Response: same as login (new `access_token` + new `refresh_token`).
 | GET | `/api/v1/forecast/kpi` | `require_permission(VIEW_ANALYTICS)` | Get forecast KPI metrics |
 | GET | `/api/v1/forecast/hierarchy` | `require_permission(VIEW_ANALYTICS)` | Get product hierarchy |
 | GET | `/api/v1/forecast/hierarchy/top-selling` | `require_permission(VIEW_ANALYTICS)` | Get top-selling products |
+| POST | `/api/v1/forecast/insights` | `require_permission(GENERATE_INSIGHTS)` | Same as `/insights/generate`, wrapped in `insights` |
+| POST | `/api/v1/forecast/insights/stream` | `require_permission(GENERATE_INSIGHTS)` | Same as `/insights/generate/stream` |
+| POST | `/api/v1/forecast/reasoning/stream` | `require_permission(GENERATE_FORECASTS)` | SSE explanation of a product's forecast |
+| GET | `/api/v1/forecast/intelligence/analyze?product_id=` | `require_permission(VIEW_FORECASTS)` | Yearly trend, seasonality, measured accuracy |
+| GET | `/api/v1/forecast/intelligence/scenarios?product_id=&months=3` | `require_permission(VIEW_FORECASTS)` | Low, expected and high demand |
+| GET | `/api/v1/forecast/intelligence/anomalies?product_id=` | `require_permission(VIEW_FORECASTS)` | Weeks with unusual sales |
+
+**POST /forecast/reasoning/stream** request (the server looks the figures up itself):
+```json
+{ "product_id": "str", "horizon_days": 90, "question": "str?", "language": "en | ar" }
+```
 
 **POST /forecast/predict** request:
 ```json
@@ -189,22 +200,26 @@ A production target plans minimum purchases from the positive gap between BOM re
 
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
-| POST | `/api/v1/insights/generate` | `get_current_user` | Generate AI insights for a product |
-| POST | `/api/v1/insights/generate/stream` | `get_current_user` | SSE-streamed AI insight generation |
-| GET | `/api/v1/insights/monitor/stats` | `get_current_user` | LLM monitor statistics |
-| GET | `/api/v1/insights/monitor/history` | `get_current_user` | LLM call history |
+| POST | `/api/v1/insights/generate` | `require_permission(GENERATE_INSIGHTS)` | Generate AI insights for a product |
+| POST | `/api/v1/insights/generate/stream` | `require_permission(GENERATE_INSIGHTS)` | SSE-streamed AI insight generation |
+| GET | `/api/v1/insights/monitor/stats` | `require_permission(VIEW_MLOPS)` | LLM monitor statistics |
+| GET | `/api/v1/insights/monitor/recent` | `require_permission(VIEW_MLOPS)` | Recent LLM calls |
+| GET | `/api/v1/insights/monitor/cache` | `require_permission(VIEW_MLOPS)` | Response cache statistics |
 
 **POST /insights/generate** request:
 ```json
-{ "product_id": "str" }
+{ "product_id": "str", "language": "en | ar" }
 ```
 
-**POST /insights/generate/stream** — SSE events:
-- `event: status` → `{"step": "..."}`
-- `event: token` → `{"token": "..."}`
-- `event: result` → final insight object
-- `event: done` → `{"status": "complete"}`
-- `event: error` → `{"error": "..."}`
+Answers 404 for an unknown product, 503 when no AI model is configured and 502 when the model fails.
+Each insight has `title`, `description`, `evidence`, `impact`, `direction` and `factor`.
+
+SSE events, the same for every streaming endpoint:
+- `event: status` → `{"code": "reading | writing | tools", "message": "..."}`
+- `event: token` → `{"text": "..."}`
+- `event: result` → the final object
+- `event: error` → `{"code": "blocked | unavailable | failed", "message": "..."}`
+- `event: done` → `{"elapsed_ms": 1234}`, always last
 
 ---
 
@@ -230,17 +245,17 @@ PUT response returns the updated settings dict.
 
 ---
 
-## Knowledge — (mounted directly, no prefix)
+## Knowledge — `/api/v1`
 
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
-| POST | `/ingest` | `get_current_user` | Ingest document chunk |
-| POST | `/search` | `get_current_user` | Semantic search across knowledge base |
-| POST | `/rag-query` | `get_current_user` | RAG query with context retrieval |
+| POST | `/knowledge/ingest` | `get_current_user` | Ingest document chunk |
+| POST | `/knowledge/search` | `get_current_user` | Semantic search across knowledge base |
+| POST | `/rag/query` | `get_current_user` | RAG query with context retrieval |
 | POST | `/copilot/chat` | `get_current_user` | Copilot chat with iteration limits |
-| GET | `/status` | `get_current_user` | Knowledge base health status |
+| GET | `/knowledge/status` | `get_current_user` | Knowledge base health status |
 
-`/rag-query` request: `{ "question": "str", "selected_sku": "str?" }`  
+`/rag/query` request: `{ "question": "str", "selected_sku": "str?" }`  
 `/copilot/chat` request: `{ "message": "str", "context": "str?", "selected_sku": "str?" }`
 
 ---
@@ -344,9 +359,9 @@ PUT response returns the updated settings dict.
 
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
-| POST | `/api/v1/forecast/run` | `require_permission(GENERATE_FORECASTS)` | Run forecast action |
-| POST | `/api/v1/inventory/snapshot` | `require_permission(GENERATE_FORECASTS)` | Take inventory snapshot |
-| POST | `/api/v1/generate/reports` | `require_permission(GENERATE_INSIGHTS)` | Generate AI reports |
+| POST | `/api/v1/forecast/run` | `require_permission(MANAGE_MLOPS)` | Run forecast action |
+| POST | `/api/v1/inventory/snapshot` | `require_permission(MANAGE_INVENTORY)` | Reload stock and update what the assistants know |
+| POST | `/api/v1/reports/generate` | `require_permission(GENERATE_REPORTS)` | Generate AI reports |
 
 ---
 
@@ -391,6 +406,10 @@ Defined in `backend/auth/rbac.py`. Permission gating uses `require_permission(Pe
 | Permission | Endpoints |
 |---|---|
 | `MANAGE_USERS` | `POST/PATCH/DELETE /auth/admin/users` |
-| `GENERATE_FORECASTS` | `POST /forecast/predict`, `POST /mlops/retrain`, `POST /forecast/run`, `POST /inventory/snapshot` |
+| `GENERATE_FORECASTS` | `POST /forecast/predict`, `POST /forecast/reasoning/stream` |
+| `VIEW_FORECASTS` | `GET /forecast/intelligence/*` |
+| `MANAGE_INVENTORY` | `POST /inventory/snapshot` |
+| `MANAGE_MLOPS` | `POST /forecast/run`, `POST /mlops/train` |
 | `VIEW_ANALYTICS` | `GET /forecast/kpi`, `GET /forecast/hierarchy`, `GET /forecast/hierarchy/top-selling` |
-| `GENERATE_INSIGHTS` | `POST /generate/reports` |
+| `GENERATE_INSIGHTS` | `POST /insights/generate`, `POST /forecast/insights` and their streams |
+| `GENERATE_REPORTS` | `POST /reports/generate` |

@@ -2,15 +2,20 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal, Optional
+from typing import Any, AsyncGenerator, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
+from backend.ai.orchestrator.router import AIOrchestrator
+from backend.ai.orchestrator.session_manager import SessionManager
 from backend.knowledge import copilot_chat, ingest_document, is_knowledge_available, rag_query, semantic_search
 from backend.knowledge.config import get_knowledge_settings
+from backend.llm.sse import sse_response
 
-from backend.dependencies import _get_current_user
+from backend.auth.rbac import Permission
+from backend.dependencies import _get_current_user, require_permission
 
 router = APIRouter(tags=["knowledge"])
 
@@ -42,22 +47,22 @@ class IngestRequest(BaseModel):
 
 
 class SearchRequest(BaseModel):
-    query: str = Field(..., min_length=1)
+    query: str = Field(..., min_length=1, max_length=8000)
     source_type: Optional[str] = None
     product_id: Optional[str] = None
     match_count: Optional[int] = Field(default=None, ge=1, le=50)
 
 
 class RagQueryRequest(BaseModel):
-    question: str = Field(..., min_length=1)
+    question: str = Field(..., min_length=1, max_length=8000)
     source_type: Optional[str] = None
     product_id: Optional[str] = None
     include_operational_context: bool = True
 
 
 class CopilotChatRequest(BaseModel):
-    message: str = Field(..., min_length=1)
-    session_id: Optional[str] = None
+    message: str = Field(..., min_length=1, max_length=8000)
+    session_id: Optional[str] = Field(default=None, max_length=36)
     product_id: Optional[str] = None
     mode: Literal["business", "technical", "support"] = "business"
 
@@ -74,7 +79,7 @@ def knowledge_status(user: Any = Depends(_get_user)) -> dict[str, Any]:
 
 
 @router.post("/knowledge/ingest")
-def knowledge_ingest(payload: IngestRequest, user: Any = Depends(_get_user)) -> dict[str, Any]:
+def knowledge_ingest(payload: IngestRequest, user: Any = Depends(require_permission(Permission.MANAGE_DATA))) -> dict[str, Any]:
     _require_knowledge()
     result = ingest_document(
         title=payload.title,
@@ -90,7 +95,7 @@ def knowledge_ingest(payload: IngestRequest, user: Any = Depends(_get_user)) -> 
 
 
 @router.post("/knowledge/search")
-def knowledge_search(payload: SearchRequest, user: Any = Depends(_get_user)) -> dict[str, Any]:
+def knowledge_search(payload: SearchRequest, user: Any = Depends(require_permission(Permission.USE_COPILOT))) -> dict[str, Any]:
     _require_knowledge()
     results = semantic_search(
         payload.query,
@@ -103,7 +108,7 @@ def knowledge_search(payload: SearchRequest, user: Any = Depends(_get_user)) -> 
 
 
 @router.post("/rag/query")
-def rag_query_endpoint(payload: RagQueryRequest, user: Any = Depends(_get_user)) -> dict[str, Any]:
+def rag_query_endpoint(payload: RagQueryRequest, user: Any = Depends(require_permission(Permission.USE_COPILOT))) -> dict[str, Any]:
     return rag_query(
         payload.question,
         source_type=payload.source_type,
@@ -114,7 +119,7 @@ def rag_query_endpoint(payload: RagQueryRequest, user: Any = Depends(_get_user))
 
 
 @router.post("/copilot/chat")
-def copilot_chat_endpoint(payload: CopilotChatRequest, user: Any = Depends(_get_user)) -> dict[str, Any]:
+def copilot_chat_endpoint(payload: CopilotChatRequest, user: Any = Depends(require_permission(Permission.USE_COPILOT))) -> dict[str, Any]:
     return copilot_chat(
         message=payload.message,
         user_id=_user_id(user),
@@ -127,18 +132,18 @@ def copilot_chat_endpoint(payload: CopilotChatRequest, user: Any = Depends(_get_
 @router.post("/copilot/chat/stream")
 async def copilot_chat_stream_endpoint(
     payload: CopilotChatRequest,
-    user: Any = Depends(_get_user),
+    user: Any = Depends(require_permission(Permission.USE_COPILOT)),
 ) -> StreamingResponse:
-    from fastapi.responses import StreamingResponse
-    import uuid
-    from backend.knowledge.stream import stream_copilot_chat
+    session_id = SessionManager.get_or_create_session(payload.session_id)
 
-    session_id = payload.session_id or str(uuid.uuid4())
-    generator = stream_copilot_chat(
-        message=payload.message,
-        user_id=_user_id(user),
-        session_id=session_id,
-        product_id=payload.product_id,
-        mode=payload.mode,
-    )
-    return StreamingResponse(generator, media_type="text/event-stream")
+    async def events() -> AsyncGenerator[dict[str, Any], None]:
+        async for event in AIOrchestrator().stream_query(
+            query=payload.message,
+            user_id=_user_id(user),
+            session_id=session_id,
+            product_id=payload.product_id,
+            mode=payload.mode,
+        ):
+            yield {**event, "session_id": session_id} if event["type"] == "result" else event
+
+    return sse_response(events())

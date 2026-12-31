@@ -7,33 +7,48 @@
   "healthy": "سليم",
   "active": "نشط",
   "inactive": "غير نشط",
-  "critical": "حرج",
-  "today": "اليوم",
-  "yesterday": "أمس",
-  "daysAgo": "منذ {{count}} أيام",
   "noData": "لا توجد بيانات",
   "cards": {
     "modelStatus": "حالة النموذج",
     "lastRetrain": "آخر إعادة تدريب",
     "dataPipeline": "خط أنابيب البيانات",
-    "inference": "الاستدلال"
+    "inference": "زمن التوقع",
+    "accuracyNote": "دقة {{accuracy}}%، مقابل {{baseline}}% عند تكرار الشهر السابق",
+    "dataNote": "بيانات المبيعات حتى {{date}}",
+    "methodNote": "الطريقة: {{method}}",
+    "inferenceNote": "منتج واحد، 3 شهور"
   },
   "chart": {
-    "accuracyTitle": "اتجاه دقة النموذج",
-    "accuracyDescription": "دقة التوقعات الأسبوعية عبر الزمن",
-    "accuracySeriesName": "الدقة"
+    "accuracyTitle": "دقة التوقعات حسب الشهر",
+    "accuracyDescription": "كل شهر متوقع من الشهور السابقة له فقط، مقارنةً بتكرار مبيعات الشهر السابق",
+    "accuracySeriesName": "توقعنا",
+    "baselineSeriesName": "تكرار الشهر السابق"
   },
   "drift": {
     "title": "مراقبة انحراف البيانات",
-    "description": "استقرار توزيع الميزات (اختبار KS، حد p < 0.05)",
-    "driftLabel": "الانحراف: {{value}}",
-    "statusHealthy": "سليم",
-    "statusWarning": "تحذير"
+    "description": "آخر 90 يومًا من البيانات مقابل السنة السابقة لها (اختبار KS، تحذير عند p < 0.05)",
+    "driftLabel": "الفرق: {{value}} · p = {{p}}",
+    "statusHealthy": "مستقر",
+    "statusWarning": "تغيّر",
+    "none": "لا توجد بيانات كافية للمقارنة.",
+    "feature": {
+      "demand_qty": "الوحدات المباعة يوميًا",
+      "stock_level": "مستوى المخزون",
+      "unit_price": "سعر الوحدة"
+    }
   },
   "retraining": {
-    "title": "تاريخ إعادة التدريب",
-    "description": "آخر تحديثات النموذج والمحفزات",
-    "triggerLabel": "المحفز: {{trigger}}"
+    "title": "آخر تدريب",
+    "description": "نتيجة أحدث عملية تدريب",
+    "accuracyLabel": "الدقة على البيانات السابقة: {{value}}%",
+    "completed": "مكتمل",
+    "policyTitle": "إعادة التدريب المجدولة",
+    "policy": "يُعاد تدريب النموذج كل 30 يومًا. تقارن كل عملية بين الطرق على المبيعات السابقة وتحتفظ بالأدق.",
+    "button": "إعادة تدريب النموذج",
+    "pending": "جارٍ إعادة التدريب...",
+    "successTitle": "اكتملت إعادة التدريب",
+    "successDescription": "النموذج الجديد قيد الاستخدام.",
+    "errorTitle": "فشلت إعادة التدريب"
   },
   "resources": {
     "title": "موارد النظام",
@@ -69,6 +84,18 @@
     "seconds": "{{value}} ثانية",
     "fetchError": "فشل تحميل بيانات LangSmith",
     "viewInLangSmith": "فتح في LangSmith",
-    "refresh": "تحديث"
+    "refresh": "تحديث",
+    "successRate": "نسبة النجاح"
+  },
+  "degraded": "متراجع",
+  "unknown": "لم يُقَس",
+  "notAvailable": "غير متاح",
+  "milliseconds": "{{value}} مللي ثانية",
+  "method": {
+    "product_average": "متوسط المنتج",
+    "seasonal_average": "متوسط موسمي",
+    "blend": "المتوسط + XGBoost",
+    "xgboost": "XGBoost",
+    "last_month": "الشهر السابق"
   }
 }

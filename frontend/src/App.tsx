@@ -2,6 +2,8 @@ import { lazy, Suspense } from "react";
 import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { DirectionProvider } from "@radix-ui/react-direction";
+import { useTranslation } from "react-i18next";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 
@@ -27,13 +29,20 @@ const PurchaseOrders = lazy(() => import("./pages/PurchaseOrders"));
 const Settings = lazy(() => import("./pages/Settings"));
 const NotFound = lazy(() => import("./pages/NotFound"));
 const Login = lazy(() => import("./pages/Login"));
+const ChangePassword = lazy(() => import("./pages/ChangePassword"));
 const Unauthorized = lazy(() => import("./pages/Unauthorized"));
 const AdminUsers = lazy(() => import("./pages/AdminUsers"));
 
 import { ProtectedRoute } from './components/ProtectedRoute';
 import { AIChatbot } from '@/components/chatbot/AIChatbot';
+import { onAuthEvent } from '@/lib/auth';
 
 const queryClient = new QueryClient();
+
+// Cached responses belong to the user who fetched them.
+onAuthEvent((event) => {
+  if (event === 'session-cleared') queryClient.clear();
+});
 
 const SuspenseWrapper = ({ children }: { children: React.ReactNode }) => (
   <Suspense fallback={<LoadingSpinner />}>
@@ -47,6 +56,7 @@ const AppRoutes = () => (
       <Route path="/" element={<Index />} />
       <Route path="/login" element={<Login />} />
       <Route path="/unauthorized" element={<Unauthorized />} />
+      <Route path="/change-password" element={<ProtectedRoute allowPendingPassword><ChangePassword /></ProtectedRoute>} />
 
       {/* Protected routes — any authenticated @supplymind.tech user */}
       <Route path="/dashboard" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
@@ -73,11 +83,13 @@ const AppRoutes = () => (
 );
 
 const App = () => {
+  const { i18n } = useTranslation();
   console.log("[App] Initializing — frontend URL:", window.location.origin);
   console.log("[App] Backend API URL:", import.meta.env.VITE_API_URL || "/api/v1");
   console.log("[App] Router base:", import.meta.env.BASE_URL);
 
   return (
+    <DirectionProvider dir={i18n.dir()}>
     <ErrorBoundary>
       <AuthContextProvider>
         <QueryClientProvider client={queryClient}>
@@ -98,6 +110,7 @@ const App = () => {
         </QueryClientProvider>
       </AuthContextProvider>
     </ErrorBoundary>
+    </DirectionProvider>
   );
 };
 

@@ -1,16 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { LoaderCircle, MessageSquare, Send } from "lucide-react";
+import { LoaderCircle, MessageSquare, Send, Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { copilotChat } from "@/lib/knowledgeApi";
+import { FormattedMessage } from "@/components/ai/FormattedMessage";
+import { useAssistantChat } from "@/hooks/useAssistantChat";
 import type { ProductItem } from "./InventoryTable";
-
-interface Message {
-  role: "user" | "bot";
-  text: string;
-}
 
 interface ChatBotProps {
   focusedItem: ProductItem | null;
@@ -18,50 +14,21 @@ interface ChatBotProps {
 
 export default function ChatBot({ focusedItem }: ChatBotProps) {
   const { t } = useTranslation();
-  const [messages, setMessages] = useState<Message[]>([
-    {
-      role: "bot",
-      text: t("chatbot:initialGreeting"),
-    },
-  ]);
   const [input, setInput] = useState("");
-  const [typing, setTyping] = useState(false);
+  const { messages, waiting, busy, send, stop } = useAssistantChat("business");
   const scrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    scrollRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, typing]);
+    // Scroll the message list itself: scrollIntoView would also move the page.
+    const viewport = scrollRef.current?.closest("[data-radix-scroll-area-viewport]");
+    viewport?.scrollTo({ top: viewport.scrollHeight, behavior: waiting ? "smooth" : "auto" });
+  }, [messages, waiting]);
 
-  const send = async () => {
-    const msg = input.trim();
-    if (!msg) return;
-
+  const ask = () => {
+    const question = input.trim();
+    if (!question || busy) return;
     setInput("");
-    setMessages((current) => [...current, { role: "user", text: msg }]);
-    setTyping(true);
-
-    try {
-      const result = await copilotChat({
-        message: msg,
-        product_id: focusedItem?.product_id ?? undefined,
-        mode: "business",
-      });
-      setMessages((current) => [
-        ...current,
-        { role: "bot", text: result.answer },
-      ]);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : t("chatbot:unreachableError");
-      setMessages((current) => [
-        ...current,
-        {
-          role: "bot",
-          text: `${t("chatbot:requestFailed")} ${message}`,
-        },
-      ]);
-    } finally {
-      setTyping(false);
-    }
+    void send(question, focusedItem?.product_id);
   };
 
   return (
@@ -78,27 +45,37 @@ export default function ChatBot({ focusedItem }: ChatBotProps) {
 
       <ScrollArea className="flex-1 px-4 py-3">
         <div className="flex flex-col gap-3">
-          {messages.map((message, index) => (
-            <div key={index} className={`flex ${message.role === "user" ? "justify-end" : "justify-start"}`}>
+          {[{ id: 0, role: "assistant" as const, content: t("chatbot:initialGreeting"), sources: undefined }, ...messages].map((message) => (
+            <div key={message.id} className={`flex ${message.role === "user" ? "justify-end" : "justify-start"}`}>
               <div className="max-w-[85%]">
                 <div
-                  className={`rounded-2xl px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap ${
+                  dir="auto"
+                  className={`rounded-2xl px-4 py-2.5 text-sm leading-relaxed ${
                     message.role === "user"
                       ? "rounded-br-md rtl:rounded-bl-md rtl:rounded-br-none bg-primary text-primary-foreground"
                       : "rounded-bl-md rtl:rounded-br-md rtl:rounded-bl-none bg-muted"
                   }`}
                 >
-                  {renderMarkdown(message.text)}
+                  {message.role === "user" ? (
+                    <p className="whitespace-pre-wrap">{message.content}</p>
+                  ) : (
+                    <FormattedMessage content={message.content} />
+                  )}
                 </div>
+                {!!message.sources?.length && (
+                  <p className="mt-1 px-1 text-xs text-muted-foreground">
+                    {t("chatbot:sources")} {[...new Set(message.sources.map((source) => source.title))].slice(0, 3).join(" · ")}
+                  </p>
+                )}
               </div>
             </div>
           ))}
 
-          {typing && (
+          {waiting && (
             <div className="flex justify-start">
               <div className="flex items-center gap-2 rounded-2xl rounded-bl-md rtl:rounded-br-md rtl:rounded-bl-none bg-muted px-4 py-3 text-sm">
                 <LoaderCircle className="h-4 w-4 animate-spin" />
-                {t("chatbot:thinking")}
+                {waiting}
               </div>
             </div>
           )}
@@ -112,34 +89,20 @@ export default function ChatBot({ focusedItem }: ChatBotProps) {
           placeholder={focusedItem ? `${t("chatbot:askAbout")} ${focusedItem.product_name}...` : t("chatbot:inputPlaceholder")}
           value={input}
           onChange={(event) => setInput(event.target.value)}
-          onKeyDown={(event) => event.key === "Enter" && !typing && send()}
+          onKeyDown={(event) => event.key === "Enter" && !event.nativeEvent.isComposing && ask()}
           className="flex-1"
-          disabled={typing}
+          maxLength={8000}
         />
-        <Button
-          size="icon"
-          onClick={send}
-          disabled={typing}
-        >
-          <Send className="h-4 w-4" />
-        </Button>
+        {busy ? (
+          <Button size="icon" variant="outline" onClick={stop} aria-label={t("chatbot:stop")}>
+            <Square className="h-4 w-4" />
+          </Button>
+        ) : (
+          <Button size="icon" onClick={ask} disabled={!input.trim()} aria-label={t("chatbot:send")}>
+            <Send className="h-4 w-4 rtl:-scale-x-100" />
+          </Button>
+        )}
       </div>
     </div>
   );
 }
-
-function renderMarkdown(text: string) {
-  const parts = text.split(/(\*\*[^*]+\*\*)/g);
-  return parts.map((part, index) => {
-    if (part.startsWith("**") && part.endsWith("**")) {
-      return (
-        <strong key={index} className="font-semibold">
-          {part.slice(2, -2)}
-        </strong>
-      );
-    }
-    return <span key={index}>{part}</span>;
-  });
-}
-
-

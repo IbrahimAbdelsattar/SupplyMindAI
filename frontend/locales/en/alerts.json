@@ -27,5 +27,36 @@
     "time": "Time"
   },
   "empty": "No alerts at this time",
-  "emptyDesc": "Your inventory levels are healthy across all products."
+  "emptyDesc": "Your inventory levels are healthy across all products.",
+  "errorDesc": "Refresh or try again later.",
+  "acknowledge": "Acknowledge",
+  "acknowledged": "Acknowledged",
+  "dismiss": "Dismiss",
+  "details": "Alert details",
+  "created": "Created",
+  "close": "Close",
+  "sections": {
+    "stockout": {
+      "title": "Stockouts",
+      "subtitle": "Products with zero stock",
+      "empty": "No stockouts",
+      "emptyDesc": "All products have stock available."
+    },
+    "critical_stock": {
+      "title": "Critical stock",
+      "subtitle": "Products at imminent risk",
+      "empty": "No critical stock",
+      "emptyDesc": "No products are at critical levels."
+    },
+    "low_stock": {
+      "title": "Low stock",
+      "subtitle": "Products below reorder threshold",
+      "empty": "No low stock alerts",
+      "emptyDesc": "All products are above reorder levels."
+    },
+    "other": {
+      "title": "Other alerts",
+      "subtitle": "Additional notifications"
+    }
+  }
 }

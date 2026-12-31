@@ -50,7 +50,7 @@ export function CriticalAlertsSkeleton() {
       <HeaderSkeleton />
       <div className="space-y-3">
         {[0, 1].map((i) => (
-          <div key={i} className="rounded-xl border-l-4 border-l-slate-200 dark:border-l-slate-700 bg-white dark:bg-slate-900/80 p-4 shadow-sm">
+          <div key={i} className="rounded-xl border-s-4 border-s-slate-200 dark:border-s-slate-700 bg-white dark:bg-slate-900/80 p-4 shadow-sm">
             <div className="flex items-center justify-between mb-2">
               <Skeleton className="h-3.5 w-40" />
               <Skeleton className="h-5 w-16 rounded-full" />
@@ -73,7 +73,7 @@ export function RecommendedActionsSkeleton() {
       </div>
       <div className="space-y-3">
         {[0, 1, 2].map((i) => (
-          <div key={i} className="rounded-xl border border-slate-200 dark:border-slate-800 border-l-4 border-l-slate-200 dark:border-l-slate-700 p-4 shadow-sm bg-white dark:bg-slate-900/80">
+          <div key={i} className="rounded-xl border border-slate-200 dark:border-slate-800 border-s-4 border-s-slate-200 dark:border-s-slate-700 p-4 shadow-sm bg-white dark:bg-slate-900/80">
             <div className="flex items-center gap-2 mb-2">
               <Skeleton className="w-2 h-2 rounded-full flex-shrink-0" />
               <Skeleton className="h-3.5 w-48" />
